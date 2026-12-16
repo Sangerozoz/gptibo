@@ -1,3 +1,4 @@
+import { AdminSelect } from './AdminSelect'
 import TicketWorkspace from '@/components/ticket-workspace'
 import { StoreSettingsPage, CategoryAdminPage, ProductAdminPage } from './DirectStorePages'
 import { getAdminNavigation } from './navigation'
@@ -77,7 +78,19 @@ function OrdersPage({ revision, onSelect }: { revision: number; onSelect: (id: s
   const [search, setSearch] = useState(''); const [q, setQ] = useState(''); const [status, setStatus] = useState(''); const [plan, setPlan] = useState(''); const [page, setPage] = useState(1)
   const params = new URLSearchParams({ q, status, plan, page: String(page) })
   const { data, error, loading } = useResource<{ orders: ServerOrder[]; total: number }>(`/api/admin/orders?${params}`, revision)
-  return <section className="admin-panel"><form className="admin-filters" onSubmit={e => { e.preventDefault(); setQ(search); setPage(1) }}><div className="admin-search"><Search size={16} /><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索本站 / 上游单号或客户邮箱" aria-label="搜索本站 / 上游单号或客户邮箱" /></div><select aria-label="订单状态" value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}><option value="">全部状态</option>{Object.entries(ORDER_LABELS).map(([value, label]) => <option key={value} value={value}>{value === 'session' ? '待交付 / 待提交资料' : value === 'processing' ? '处理中' : label}</option>)}</select><select aria-label="商品套餐" value={plan} onChange={e => { setPlan(e.target.value); setPage(1) }}><option value="">全部套餐</option><option value="plus">Plus</option><option value="pro-5x">Pro 5×</option><option value="pro-20x">Pro 20×</option><option value="pro-25x">Pro 25×</option><option value="gemini-pro-18m">Gemini Pro 18 个月</option><option value="duolingo-12m">多邻国 1 年</option><option value="codex-sms-once">Codex 接码</option></select><Button type="submit" variant="outline">查询</Button></form><Feedback error={error} loading={loading} data={data} />{data && <>{data.orders.length ? <OrderTable orders={data.orders} onSelect={onSelect} /> : <div className="admin-empty"><Search size={25} /><h3>没有符合条件的订单</h3><p>试试其他订单号或筛选条件。</p></div>}<Pagination page={page} total={data.total} onChange={setPage} /></>}</section>
+  return <section className="admin-panel"><form className="admin-filters" onSubmit={e => { e.preventDefault(); setQ(search); setPage(1) }}><div className="admin-search"><Search size={16} /><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索本站 / 上游单号或客户邮箱" aria-label="搜索本站 / 上游单号或客户邮箱" /></div><AdminSelect label="订单状态" value={status} onChange={v => { setStatus(v); setPage(1) }} options={[
+    { value: '', label: '全部状态' },
+    ...Object.entries(ORDER_LABELS).map(([value, label]) => ({ value, label: value === 'session' ? '待交付 / 待提交资料' : value === 'processing' ? '处理中' : label })),
+  ]} /><AdminSelect label="商品套餐" value={plan} onChange={v => { setPlan(v); setPage(1) }} options={[
+    { value: '', label: '全部套餐' },
+    { value: 'plus', label: 'Plus' },
+    { value: 'pro-5x', label: 'Pro 5×' },
+    { value: 'pro-20x', label: 'Pro 20×' },
+    { value: 'pro-25x', label: 'Pro 25×' },
+    { value: 'gemini-pro-18m', label: 'Gemini Pro 18 个月' },
+    { value: 'duolingo-12m', label: '多邻国 1 年' },
+    { value: 'codex-sms-once', label: 'Codex 接码' },
+  ]} /><Button type="submit" variant="outline">查询</Button></form><Feedback error={error} loading={loading} data={data} />{data && <>{data.orders.length ? <OrderTable orders={data.orders} onSelect={onSelect} /> : <div className="admin-empty"><Search size={25} /><h3>没有符合条件的订单</h3><p>试试其他订单号或筛选条件。</p></div>}<Pagination page={page} total={data.total} onChange={setPage} /></>}</section>
 }
 function OrderDetail({ id, onClose, onUpdated }: { id: string; onClose: () => void; onUpdated: () => void }) {
   const [revision, setRevision] = useState(0)

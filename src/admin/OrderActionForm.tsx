@@ -1,3 +1,4 @@
+import { AdminSelect } from './AdminSelect'
 import { emailProduct } from '../../shared/email-products'
 import { useState } from 'react'
 import { Check } from 'lucide-react'
@@ -27,16 +28,16 @@ export function OrderActionForm({ order, loading, onSaved, onRefresh }: { order:
   }
   return <form className="admin-note-form" onSubmit={e => { e.preventDefault(); void submit() }}>
     <h3>添加处理记录</h3>
-    <select aria-label="处理方式" value={action} onChange={e => setAction(e.target.value)} disabled={busy || loading || changed}>
-      <option value="note">仅添加内部备注</option>
-      {canRecoverXGift(order) && <option value="xgift-recovery">补发 X 赠送</option>}
-      {order.manualFulfillment && !emailProduct(order.plan) && order.mode === 'live' && !order.isTest && order.paymentStatus === 'paid' && !order.redemptionBlocked && !order.refundHold && (order.refundedCents ?? 0) < Math.round(order.price * 100) && <>
-        {order.status === 'session' && <option value="manual-start">开始人工开通</option>}
-        {['session', 'processing'].includes(order.status) && <option value="manual-complete">确认人工开通完成</option>}
-      </>}
-      {order.mode === 'demo' && !order.redemptionBlocked && order.status === 'pending' && <option value="cancel">关闭未付款记录</option>}
-      {order.mode === 'demo' && !order.redemptionBlocked && order.status === 'failed' && !order.refundHold && !order.refundedCents && <option value="retry">重置历史记录</option>}
-    </select>
+    <AdminSelect label="处理方式" value={action} onChange={setAction} disabled={busy || loading || changed} options={[
+      { value: 'note', label: '仅添加内部备注' },
+      ...(canRecoverXGift(order) ? [{ value: 'xgift-recovery', label: '补发 X 赠送' }] : []),
+      ...(order.manualFulfillment && !emailProduct(order.plan) && order.mode === 'live' && !order.isTest && order.paymentStatus === 'paid' && !order.redemptionBlocked && !order.refundHold && (order.refundedCents ?? 0) < Math.round(order.price * 100) ? [
+        ...(order.status === 'session' ? [{ value: 'manual-start', label: '开始人工开通' }] : []),
+        ...(['session', 'processing'].includes(order.status) ? [{ value: 'manual-complete', label: '确认人工开通完成' }] : []),
+      ] : []),
+      ...(order.mode === 'demo' && !order.redemptionBlocked && order.status === 'pending' ? [{ value: 'cancel', label: '关闭未付款记录' }] : []),
+      ...(order.mode === 'demo' && !order.redemptionBlocked && order.status === 'failed' && !order.refundHold && !order.refundedCents ? [{ value: 'retry', label: '重置历史记录' }] : []),
+    ]} />
     {action === 'xgift-recovery' && <p className="admin-subtle">提交时会重新核验原供货未付款、收款和退款状态。受理后请刷新查看补发结果。</p>}
     <div className="admin-redemption-control">
       <label className="admin-checkbox">

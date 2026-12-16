@@ -1,3 +1,4 @@
+import { AdminSelect } from './AdminSelect'
 import { useState } from 'react'
 import { Check, ChevronDown, CreditCard, RotateCcw } from 'lucide-react'
 import { PaymentLogo } from '@/components/payment-logo'
@@ -49,7 +50,12 @@ export function PaymentChannelsPanel({ revision }: { revision: number }) {
     {data && <form className="payment-channel-settings" onSubmit={e => { e.preventDefault(); void save() }}>
       <div className="payment-method-rows">{([{ method: 'alipay', name: '支付宝', value: alipay, selectId: 'payment-alipay' }, { method: 'wxpay', name: '微信支付', value: wechat, selectId: 'payment-wechat' }] as const).map(({ method, name, value, selectId }) => <div className="payment-method-row" key={method}>
         <div className="payment-method-name"><div className="payment-brand-icon"><PaymentLogo method={method} /></div><div><h3>{name}</h3><span>{value ? '客户可选' : '未启用'}</span></div></div>
-        <div className="payment-provider-field"><label htmlFor={selectId}>{name}收款渠道</label><div className="payment-select-wrap"><select id={selectId} value={value} disabled={busy || loading} onChange={e => choose(method, e.target.value)}><option value="">不启用{name}</option>{data.channels.filter(c => c.id.endsWith('-wxpay') === (method === 'wxpay')).map(c => <option key={c.id} value={c.id} disabled={!c.configured}>{c.name.replace(/ · (支付宝|微信支付)$/, '')}{c.configured ? '' : '（待配置）'}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></div></div>
+        <div className="payment-provider-field"><label htmlFor={selectId}>{name}收款渠道</label><div className="payment-select-wrap"><AdminSelect id={selectId} label={name + '收款渠道'} value={value} disabled={busy || loading} onChange={v => choose(method, v)} options={[
+          { value: '', label: '不启用' + name },
+          ...data.channels.filter(c => c.id.endsWith('-wxpay') === (method === 'wxpay')).map(c => ({
+            value: c.id, disabled: !c.configured, label: c.name.replace(/ · (支付宝|微信支付)$/, '') + (c.configured ? '' : '（待配置）'),
+          })),
+        ]} /></div></div>
         {value ? feeInput(value, name) : <div className="payment-disabled-rate">启用后可设置手续费</div>}
         <div className="payment-price-example"><span>商品 ¥100.00 · 客户实付</span><strong>{value && !invalidChannels.includes(value) ? `¥${((10000 + Math.floor((10000 * (rateBps[value] ?? 0) + 5000) / 10000)) / 100).toFixed(2)}` : '—'}</strong></div>
       </div>)}</div>

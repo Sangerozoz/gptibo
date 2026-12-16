@@ -1,3 +1,4 @@
+import { AdminSelect } from './AdminSelect'
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -210,10 +211,10 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
       <form className="direct-admin-form direct-product-editor" onSubmit={event => void save(event)}>
         <div className="direct-admin-fields"><label>中文名称<Input value={nameZh} onChange={event => setNameZh(event.target.value)} maxLength={64} required disabled={busy} /></label><label>英文名称<Input value={nameEn} onChange={event => setNameEn(event.target.value)} maxLength={64} disabled={busy} /></label></div>
         <div className="direct-admin-fields"><label>中文简介<Input value={descriptionZh} onChange={event => setDescriptionZh(event.target.value)} maxLength={200} disabled={busy} /></label><label>英文简介<Input value={descriptionEn} onChange={event => setDescriptionEn(event.target.value)} maxLength={200} disabled={busy} /></label></div>
-        <div className="direct-admin-fields"><label>所属分类<select value={categoryId} onChange={event => setCategoryId(event.target.value)} disabled={busy}>{categories.map(category => <option key={category.id} value={category.id}>{category.nameZh}{category.active ? '' : '（停用）'}</option>)}</select></label>
-          <label>卡片大小<select value={cardSize} onChange={event => setCardSize(event.target.value === 'compact' ? 'compact' : 'large')} disabled={busy}>
-            <option value="large">大卡片</option><option value="compact">小卡片</option>
-          </select></label>
+        <div className="direct-admin-fields"><label>所属分类<AdminSelect label="所属分类" value={categoryId} onChange={setCategoryId} disabled={busy}
+          options={categories.map(category => ({ value: category.id, label: category.nameZh + (category.active ? '' : '（停用）') }))} /></label>
+          <label>卡片大小<AdminSelect label="卡片大小" value={cardSize} onChange={v => setCardSize(v === 'compact' ? 'compact' : 'large')} disabled={busy}
+            options={[{ value: 'large', label: '大卡片' }, { value: 'compact', label: '小卡片' }]} /></label>
         </div>
         <div className="direct-admin-fields"><label className="direct-checkbox"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} disabled={busy} />前台上架</label></div>
         <label className="direct-field-title">商品图片</label><ImageInput url={imageUrl} onUpload={addImage} onRemove={() => { setImageMediaId(null); setImageUrl(null) }} busy={busy} />

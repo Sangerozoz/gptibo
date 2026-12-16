@@ -56,7 +56,6 @@
 .admin-search { position:relative; flex:1; min-width:170px; }
 .admin-search>svg { position:absolute; top:13px; left:12px; color:var(--muted-foreground); }
 .admin-search input { padding-left:37px; height:42px; }
-.admin-shell select,.admin-detail select { background:var(--card); color:var(--foreground); border:1px solid var(--border); border-radius:8px; min-height:42px; padding:0 11px; font-size:12px; }
 .admin-pagination { display:flex; justify-content:space-between; align-items:center; gap:15px; padding:17px 20px; border-top:1px solid var(--border); font-size:11px; color:var(--muted-foreground); }
 .admin-pagination>div { display:flex; gap:8px; }
 .admin-empty { min-height:235px; padding:40px 20px; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; color:var(--muted-foreground); }
@@ -147,7 +146,7 @@
 .admin-setup p { font-size:12px; line-height:1.9; color:var(--muted-foreground); margin-bottom:15px; }
 .admin-setup button { min-height:38px; border-radius:8px; font-size:13px; }
 .admin-setup code { color:var(--foreground); }
-.admin-shell button:focus-visible,.admin-login a:focus-visible,.admin-shell a:focus-visible,.admin-shell select:focus-visible,.admin-detail select:focus-visible,.admin-detail textarea:focus-visible { outline:2px solid var(--ring); outline-offset:3px; }
+.admin-shell button:focus-visible,.admin-login a:focus-visible,.admin-shell a:focus-visible,.admin-detail textarea:focus-visible { outline:2px solid var(--ring); outline-offset:3px; }
 @media(max-width:1000px) { .admin-sidebar { width:184px; padding-inline:12px; } .admin-main { padding:25px 20px; } .admin-topbar { padding-inline:20px; } .admin-metrics>div { padding-inline:16px; } }
 @media(max-width:760px) {
   .admin-shell { display:block; }
@@ -236,10 +235,6 @@
 .payment-provider-field,.payment-rate-field { display:grid; gap:8px; min-width:0; }
 .payment-provider-field label,.payment-rate-field label { font-size:11px; color:var(--muted-foreground); }
 .payment-select-wrap { position:relative; }
-.payment-select-wrap select { width:100%; height:40px; padding:0 34px 0 12px; appearance:none; border:1px solid var(--border); border-radius:7px; background:var(--card); color:var(--foreground); font:inherit; cursor:pointer; transition:border-color .15s,box-shadow .15s; }
-.payment-select-wrap>svg { position:absolute; right:12px; top:13px; color:var(--muted-foreground); pointer-events:none; }
-.payment-select-wrap select:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
-.payment-select-wrap select:disabled { cursor:default; opacity:.55; }
 .payment-rate-control { position:relative; }
 .payment-rate-control input { height:40px; width:100%; padding-right:30px; font-variant-numeric:tabular-nums; border-radius:7px; }
 .payment-rate-control>span { position:absolute; right:12px; top:11px; font-size:12px; color:var(--muted-foreground); pointer-events:none; }
@@ -303,6 +298,38 @@
   .payment-reserve-list .payment-rate-field { width:100px; flex-shrink:0; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .payment-details summary>svg,.payment-select-wrap select,.integration-console-link { transition:none; }
+  .payment-details summary>svg,.admin-select-trigger,.integration-console-link { transition:none; }
   .integration-spinning { animation:none; }
+}
+
+/* Admin dropdowns share the workspace Select. Popups render outside the shell. */
+button.admin-select-trigger {
+  width:100%; min-width:0; min-height:42px; padding:0 11px; gap:8px;
+  border:1px solid var(--border); border-radius:10px; background:var(--card);
+  color:var(--foreground); font-size:13px; font-weight:400; cursor:pointer;
+}
+.admin-select-trigger [data-slot=select-value] { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.admin-select-trigger:disabled { cursor:not-allowed; }
+.admin-select-trigger:not(:disabled):hover { border-color:color-mix(in srgb,var(--foreground) 25%,var(--border)); }
+.admin-select-trigger[aria-expanded=true],button.admin-select-trigger:focus-visible {
+  border-color:var(--ring); outline:none; box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 13%,transparent);
+}
+.admin-select-trigger[aria-expanded=true] > svg { transform:rotate(180deg); }
+.admin-filters .admin-select-trigger,.admin-panel-title .admin-select-trigger { width:166px; max-width:100%; }
+.payment-select-wrap .admin-select-trigger { min-height:40px; }
+.admin-select-popup[data-slot=select-content] {
+  width:max-content; min-width:var(--anchor-width); max-width:min(360px,var(--available-width));
+  padding:5px; border:1px solid var(--border); border-radius:13px;
+  box-shadow:0 12px 34px #00000014,0 2px 6px #0000000a;
+}
+.admin-select-popup [data-slot=select-item] {
+  min-height:34px; padding:7px 32px 7px 10px; border-radius:8px;
+  font-size:13px; line-height:20px; cursor:pointer; color:var(--popover-foreground);
+}
+.admin-select-popup [data-slot=select-item] > span:first-child { white-space:normal; overflow-wrap:anywhere; min-width:0; flex-shrink:1; }
+.admin-select-popup [data-selected] { background:var(--selected-surface); color:var(--primary); font-weight:500; }
+.admin-select-popup [data-highlighted]:not([data-selected]) { background:var(--accent); color:var(--accent-foreground); }
+@media(max-width:600px) {
+  .admin-filters .admin-select-trigger { flex:1 1 130px; }
+  .admin-select-popup [data-slot=select-item] { min-height:42px; }
 }
