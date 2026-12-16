@@ -17,7 +17,7 @@ const fields = [
 
 type Settings = Record<typeof fields[number][0], number> & {
   salesCents: number; grossProfitCents: number
-  version: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
+  version: number; reserved: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
 }
 
 function useSmsDemo(revision: number) {
@@ -51,7 +51,7 @@ export function SmsDemoOverview({ revision }: { revision: number }) {
   return <section className="admin-panel sms-demo-overview" aria-label="今日接码模拟收支">
     <div className="admin-panel-title">
       <h2>Codex 接码 · 今日模拟收支</h2>
-      <span>北京时间 · 预算 ¥{data.budget} · 拦截 {data.blocked} 次</span>
+      <span>北京时间 · 预算 ¥{data.budget}{data.reserved > 0 && <> · 已预留 ¥{data.reserved}</>} · 拦截 {data.blocked} 次</span>
     </div>
     <dl className="sms-demo-costs">
       <div title="今日完成订单的金额扣除已退款金额"><dt>销售额</dt><dd>{yuan.format(data.salesCents / 100)}</dd></div>
@@ -60,19 +60,44 @@ export function SmsDemoOverview({ revision }: { revision: number }) {
       <div><dt>净成本</dt><dd>¥{data.netCost}</dd></div>
       <div title="销售额减去今日净成本"><dt>毛利润</dt><dd data-loss={data.grossProfitCents < 0}>{yuan.format(data.grossProfitCents / 100)}</dd></div>
     </dl>
-    {data.paused && <p className="admin-error" role="alert">预算不足，已暂停取号</p>}
+    {data.paused && <p className="admin-error" role="alert">预算不足，已暂停新订单</p>}
     {data.refunds > 0 && <p className="admin-subtle">待处理退款 {data.refunds} 笔</p>}
   </section>
+}
+
+function checkRules(r: Settings) {
+  const warnings: string[] = []
+  for (const [key, label, min, max] of fields) {
+    if (!Number.isInteger(r[key]) || r[key] < min || r[key] > max)
+      return { invalid: label + '需填写 ' + min + ' 至 ' + max + ' 的整数', warnings }
+  }
+  if (r.phoneMinutes > r.minutes) return { invalid: '单号有效期不能超过整单有效期', warnings }
+  const perOrder = r.swaps + 1
+  const demand = r.hourly * perOrder
+  if (demand > r.issueHourly)
+    warnings.push(`每小时 ${r.hourly} 单全部换满需取号 ${demand} 次，当前限 ${r.issueHourly} 次。`)
+  const duration = r.minutes * 60
+  const natural = Math.ceil(duration / Math.max(r.phoneMinutes * 60, r.cooldown))
+  if (r.swaps * r.cooldown >= duration)
+    warnings.push(`受冷却限制，整单最多换号 ${Math.ceil(duration / r.cooldown) - 1} 次。`)
+  else if (natural < perOrder)
+    warnings.push(`每次等到单号到期再换，整单最多使用 ${natural} 个号码。`)
+  const available = Math.floor((r.budget - r.spent - r.reserved) / r.cost)
+  if (available < 1) warnings.push('今日可用预算不足，新订单将暂停。')
+  else if (available < perOrder) warnings.push(`扣除已用和预留后，今日预算仅够再取号 ${available} 次。`)
+  return { invalid: '', warnings }
 }
 
 export function SmsDemoSettings({ revision }: { revision: number }) {
   const { data, setData, loading, error, setError, retry } = useSmsDemo(revision)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
+  const [draft, setDraft] = useState<Settings>()
+  const { invalid, warnings } = data ? checkRules(draft?.version === data.version ? draft : data) : { invalid: '', warnings: [] }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!data || loading || saving) return
+    if (!data || loading || saving || invalid) return
     const form = new FormData(event.currentTarget)
     const rules = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))]))
     setSaving(true)
@@ -87,12 +112,18 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
 
   if (!data && !error) return null
   return <section className="sms-demo-settings">
-    {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={() => setNotice('')}>
+    {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={event => {
+      setNotice('')
+      const form = new FormData(event.currentTarget)
+      const next = { ...data }
+      for (const [key] of fields) next[key] = Number(form.get(key) || NaN)
+      setDraft(next)
+    }}>
       <div className="direct-product-plan-heading">
         <h3>接码规则 <span className="admin-subtle">本地模拟</span></h3>
         <div className="sms-demo-actions">
           {notice && <span role="status">{notice}</span>}
-          <Button type="submit" disabled={loading || saving}>{saving ? '保存中…' : '保存规则'}</Button>
+          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存规则'}</Button>
         </div>
       </div>
       <div className="direct-admin-fields">
@@ -100,7 +131,13 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
         </label>)}
       </div>
-      <p className="admin-subtle">换号不延长整单时间。预算设为 0 暂停取号。</p>
+      <div aria-live="polite">
+        {invalid && <p className="admin-error">{invalid}</p>}
+        {warnings.length > 0 && <div className="sms-rule-warning">
+          <strong>规则提醒 · 可保存</strong>
+          {warnings.map(message => <p key={message}>{message}</p>)}
+        </div>}
+      </div>
     </form>}
     {error && <p className="admin-error" role="alert">{error} {!data && <Button variant="outline" onClick={retry}>重试</Button>}</p>}
   </section>

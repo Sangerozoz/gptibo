@@ -22,12 +22,13 @@ export type OrderStatus = 'pending' | 'session' | 'processing' | 'success' | 'fa
 export type DemoOrder = { id: string; plan: PlanId; price: number; createdAt: number; status: OrderStatus; startedAt?: number; outcome?: 'success' | 'failed'; smsPhone?: string; customerEmail?: string | null; refundedCents?: number; platformStatus?: PlatformOrderStatus | null; refundHold?: boolean; redemptionBlocked?: boolean }
 export type OrderAction = 'receive-demo' | 'replace-demo' | 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
 export const ORDER_LABELS: Record<OrderStatus, string> = { pending: '待付款', session: '待提交凭据', processing: '充值中', success: '已完成', failed: '需重新提交', cancelled: '已关闭' }
-export function orderLabel(order: DemoOrder & { smsDemo?: { expired: boolean }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
+export function orderLabel(order: DemoOrder & { smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
   const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))
   if (refundLabel) return refundLabel
+  if (order.smsClaimUntil && order.status === 'failed' && !order.smsDemo) return order.refundHold ? '领取超时 · 待退款' : '领取已超时'
   if (order.smsDemo?.expired) return order.refundHold ? '已超时 · 待退款' : '号码已回收'
   if (order.refundHold) return '售后处理中'
-  if (order.smsDemo && order.status === 'session' && !order.redemptionBlocked) return order.smsPhone ? '等待验证码' : '号码已回收 · 可换号'
+  if (order.smsDemo && order.status === 'session' && !order.redemptionBlocked) return order.smsPhone ? '等待验证码' : order.smsDemo.remaining === 0 ? '号码已回收' : '号码已回收 · 可换号'
   if (order.redemptionBlocked && order.status !== 'success') return '已禁止兑换'
   if (['session', 'processing'].includes(order.status) && order.fulfillment?.rechargeStatus === 'unknown') return '提交待确认'
   if (order.status === 'cancelled' && order.fulfillment?.paymentExpired) return '已过期'

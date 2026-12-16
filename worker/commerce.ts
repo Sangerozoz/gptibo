@@ -1,4 +1,4 @@
-import { blocked, creationGuard, creationArgs, demoSettings, demoTransition, demoView, sweepDemo } from './sms-demo.ts'
+import { blocked, creationGuard, creationArgs, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
 import { fivesimConfigured, fivesimProfile } from './fivesim/client.ts'
 import { isXGiftPlan, xUsername } from '../shared/xgift-products.ts'
@@ -35,7 +35,7 @@ import { adminGmailOrder, confirmGmailNotPurchased, fulfillGmail, gmailCheckoutE
 type Plan = { delivery_instructions: string; partner_enabled: number; display_label: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
 type OrderPartnerSource = { id: string; slug: string; name: string; email: string; wechat: string; qq: string }
 const statuses: Status[] = ['pending', 'session', 'processing', 'success', 'failed', 'cancelled']
-const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsDemo: demoView(o), smsPhone: o.sms_phone ?? undefined, version: o.version })
+const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsClaimUntil: o.demo_claim_until ?? undefined, smsPhone: o.sms_phone ?? undefined, version: o.version })
 type AdminOrder = Order & { settlement_status: 'pending' | 'paid' | null }
 const adminOrder = async (env: Env, o: AdminOrder) => ({ ...(await customerOrder(env, o)), platformStatus: await platformOrderStatus(env, o), settlementStatus: o.settlement_status })
 const plans = async (env: Env) => (await env.INTEREST_DB.prepare('SELECT * FROM catalog_plans ORDER BY rowid').all<Plan>()).results
@@ -46,7 +46,7 @@ const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Prom
   contacts.set(owner, settings)
   const [support, fulfillment] = await Promise.all([settings, rechargeSummary(env, o)])
   if (fulfillment) Object.assign(fulfillment, { syncError })
-  return { ...publicOrder(o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
+  return { ...publicOrder(o), smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
 }
 async function orderPartnerSource(env: Env, order: Order): Promise<OrderPartnerSource | null> {
   if (!order.partner_id) return null
@@ -198,7 +198,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         env.INTEREST_DB.prepare("INSERT INTO order_events(id,order_id,actor,action,to_status,note,order_version,created_at) SELECT ?,id,'customer','create','pending',?,0,? FROM orders WHERE id=? ON CONFLICT DO NOTHING").bind(eventId, live ? '创建订单，等待支付' : '创建测试订单', now, id),
       ])
       const created = await env.INTEREST_DB.prepare('SELECT * FROM orders WHERE owner_hash=? AND idempotency_key=?').bind(ownerHash, data.key).first<Order>()
-      if (!created && guarded) return await blocked(env,'已达到每小时下单限额或模拟采购预算不足。')
+      if (!created && guarded) return await blocked(env,'下单或取号额度、采购预算不足，请稍后重试。')
       if (!created || created.customer_email !== email || created.plan !== plan.id || created.partner_id !== (partner?.id ?? null)) throw new ApiError('商品已更新，请刷新后重试。', 409)
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)
@@ -237,10 +237,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
+        if (action === 'pay' && o.plan === 'codex-sms-once') {
+          return json({ order: await customerOrder(env,await reserveDemoPayment(env,o)) })
+        }
         let patch: Partial<Order> | undefined
         if (action === 'pay' && o.status === 'pending') patch = { status: 'session', payment_status: 'simulated' }
         if (action === 'cancel' && o.status === 'pending') patch = { status: 'cancelled' }
-        if (o.plan === 'codex-sms-once' && !patch && (o.demo_until || action === 'acquire-phone')) {
+        if (o.plan === 'codex-sms-once' && !patch && (o.demo_until || o.demo_claim_until || action === 'acquire-phone')) {
           if (action !== 'receive-demo' && action !== 'replace-demo' && action !== 'acquire-phone') throw new ApiError('当前模拟订单不支持此操作。',409)
           return json({order: await customerOrder(env,await demoTransition(env,o,action))})
         }

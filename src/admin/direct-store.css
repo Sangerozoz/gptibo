@@ -82,3 +82,5 @@
   .sms-demo-costs > div:is(:first-child,:last-child) { grid-column:span 3; grid-row:1; }
   .sms-demo-costs > div:nth-child(2) { border-left:0; }
 }
+.sms-rule-warning { padding:10px 12px; border-radius:10px; font-size:12px; line-height:1.65; color:var(--foreground); background:color-mix(in srgb,#f59e0b 10%,var(--card)); }
+.sms-rule-warning strong { display:block; margin-bottom:2px; color:color-mix(in srgb,#f59e0b 45%,var(--foreground)); }
