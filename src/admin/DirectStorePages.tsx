@@ -228,7 +228,6 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
 
 function ProductList({ initial, categories, revision, onUpdated, partnerModeEnabled }: { initial: { products: Product[]; orderVersion: number }; categories: Category[]; revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
   const [ids, setIds] = useState(initial.products.map(item => item.id))
-  const [countryPricing, setCountryPricing] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -256,8 +255,9 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
           </div>
         </div>
         {expanded === id && <div className="direct-product-details">
-          {id === 'codex-sms' && <SmsDemoSettings revision={revision} onPricing={setCountryPricing} />}
-          <ProductPlans countryPricing={id === 'codex-sms' && countryPricing} productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} /></div>}
+          <SmsDemoSettings enabled={id === 'codex-sms'} revision={revision}>
+            {countryPricing => <ProductPlans countryPricing={countryPricing} productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}
+          </SmsDemoSettings></div>}
         {editing === id && <ProductEditor key={item.version} product={item} categories={categories} onUpdated={onUpdated} onClose={() => setEditing(null)} />}
       </div>
     })}</div>

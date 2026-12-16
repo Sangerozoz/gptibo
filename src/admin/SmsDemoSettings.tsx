@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage, RequestError } from '@/lib/api'
@@ -92,10 +92,40 @@ function checkRules(r: Settings) {
   return { invalid: '', warnings }
 }
 
-export function SmsDemoSettings({ revision, onPricing }: { revision: number; onPricing: (enabled: boolean) => void }) {
+type Plans = (prices: ReactNode) => ReactNode
+
+export function SmsDemoSettings({ enabled, revision, children }: { enabled: boolean; revision: number; children: Plans }) {
+  return enabled ? <SmsSettings revision={revision}>{children}</SmsSettings> : children(null)
+}
+
+function SmsSettings({ revision, children }: { revision: number; children: Plans }) {
   const { data, setData, loading, error, setError, retry } = useSmsDemo(revision)
-  useEffect(() => { onPricing(Boolean(data || loading || error)) }, [data, loading, error, onPricing])
   const [saving, setSaving] = useState(false)
+  const [prices, setPrices] = useState<Record<string, string>>({})
+  const [priceNotice, setPriceNotice] = useState('')
+  const [priceError, setPriceError] = useState('')
+  const value = (key: 'gbCents' | 'mxCents') => prices[key] ?? ((data?.[key] ?? 0) / 100).toFixed(2)
+
+  async function savePrices() {
+    if (!data || saving || loading) return
+    const gbCents = parsePlanPrice(value('gbCents'))
+    const mxCents = parsePlanPrice(value('mxCents'))
+    if (gbCents === null || mxCents === null) {
+      setPriceError('售价需为 0.01–100000 元，最多两位小数。')
+      return
+    }
+    setSaving(true)
+    try {
+      const rules = Object.fromEntries(fields.map(([key]) => [key, data[key]]))
+      const next = await api<Settings>(endpoint, { ...rules, gbCents, mxCents, version: data.version })
+      setData(next)
+      setDraft(old => old?.version === data.version ? { ...old, version: next.version } : undefined)
+      setPrices({})
+      setPriceError('')
+      setPriceNotice('售价已保存')
+    } catch (e) { setPriceError(errorMessage(e)) }
+    finally { setSaving(false) }
+  }
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState<Settings>()
   const { invalid, warnings } = data ? checkRules(draft?.version === data.version ? draft : data) : { invalid: '', warnings: [] }
@@ -105,12 +135,7 @@ export function SmsDemoSettings({ revision, onPricing }: { revision: number; onP
     if (!data || loading || saving || invalid) return
     const form = new FormData(event.currentTarget)
     const rules = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))]))
-    const gbCents = parsePlanPrice(String(form.get('gbCents')))
-    const mxCents = parsePlanPrice(String(form.get('mxCents')))
-    if (gbCents === null || mxCents === null) {
-      setError('售价需为 0.01–100000 元，最多两位小数。')
-      return
-    }
+    const { gbCents, mxCents } = data
     setSaving(true)
     setNotice('')
     setError('')
@@ -121,9 +146,9 @@ export function SmsDemoSettings({ revision, onPricing }: { revision: number; onP
     finally { setSaving(false) }
   }
 
-  if (!data && !error) return null
-  return <section className="sms-demo-settings">
-    {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={event => {
+  if (!data && !error) return children(loading ? <tr><td colSpan={5}>售价加载中…</td></tr> : null)
+  return <><section className="sms-demo-settings">
+    {data && <form key={fields.map(([key]) => data[key]).join(',')} className="direct-admin-form" onSubmit={save} onChange={event => {
       setError('')
       setNotice('')
       const form = new FormData(event.currentTarget)
@@ -132,16 +157,13 @@ export function SmsDemoSettings({ revision, onPricing }: { revision: number; onP
       setDraft(next)
     }}>
       <div className="direct-product-plan-heading">
-        <h3>国家售价与接码规则 <span className="admin-subtle">本地模拟</span></h3>
+        <h3>接码规则 <span className="admin-subtle">本地模拟</span></h3>
         <div className="sms-demo-actions">
           {notice && <span role="status">{notice}</span>}
-          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存设置'}</Button>
+          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存规则'}</Button>
         </div>
       </div>
       <div className="direct-admin-fields">
-        {countries.map(([key, name]) => <label key={key}>{name}售价（元/次）
-          <Input name={key} type="text" inputMode="decimal" required defaultValue={(data[key] / 100).toFixed(2)} disabled={saving || loading} />
-        </label>)}
         {fields.map(([key, label, min, max]) => <label key={key}>{label}
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
         </label>)}
@@ -156,4 +178,24 @@ export function SmsDemoSettings({ revision, onPricing }: { revision: number; onP
     </form>}
     {error && <p className="admin-error" role="alert">{error} {!data && <Button variant="outline" onClick={retry}>重试</Button>}</p>}
   </section>
+  {children(data ? <>
+    {countries.map(([key, name], index) => <tr key={key}>
+      <td colSpan={2}>{name}</td>
+      <td className="direct-plan-price"><label><span>¥</span>
+        <Input aria-label={name + '售价（元/次）'} inputMode="decimal" value={value(key)} disabled={loading || saving}
+          onChange={event => {
+            setPrices({ ...prices, [key]: event.target.value })
+            setPriceNotice('')
+            setPriceError('')
+          }} />
+        <small>/ 次</small>
+      </label></td>
+      {index === 0 && <td colSpan={2} rowSpan={2}>
+        <Button type="button" disabled={loading || saving || !countries.some(([k]) => parsePlanPrice(value(k)) !== data[k])} onClick={savePrices}>保存售价</Button>
+        {priceNotice && <p role="status">{priceNotice}</p>}
+        {priceError && <p role="alert" className="admin-error">{priceError}</p>}
+      </td>}
+    </tr>)}
+  </> : <tr><td colSpan={5}>售价加载失败</td></tr>)}
+  </>
 }
