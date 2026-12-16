@@ -36,13 +36,13 @@ function fulfillmentNotice(plan: PlanId) {
 }
 
 // Render inside PurchaseFlow's existing popup so continuing never swaps focus traps.
-export function PurchaseNotice({ plan, purchaseNote, supportsWarranty = true, titleRef, onCancel, onContinue }: { plan: PlanId; purchaseNote?: string; supportsWarranty?: boolean; titleRef: RefObject<HTMLHeadingElement | null>; onCancel: () => void; onContinue: () => void }) {
+export function PurchaseNotice({ smsCountry, plan, purchaseNote, supportsWarranty = true, titleRef, onCancel, onContinue }: { smsCountry?: 'GB' | 'MX'; plan: PlanId; purchaseNote?: string; supportsWarranty?: boolean; titleRef: RefObject<HTMLHeadingElement | null>; onCancel: () => void; onContinue: () => void }) {
   const product = productForPlan(plan)
   const notice = fulfillmentNotice(plan)
   return <>
       <DialogHeader>
         <DialogTitle ref={titleRef} tabIndex={-1}>下单须知</DialogTitle>
-        <DialogDescription>{product.name} · {ORDER_PLANS.find(item => item.id === plan)?.name}</DialogDescription>
+        <DialogDescription>{product.name} · {ORDER_PLANS.find(item => item.id === plan)?.name}{smsCountry === 'GB' ? ' · 英国' : smsCountry === 'MX' ? ' · 墨西哥' : ''}</DialogDescription>
       </DialogHeader>
       <div className="purchase-notice-body">
         <div className="purchase-notice-emphasis"><Info size={16} aria-hidden="true" /><strong>{notice.emphasis}</strong></div>
