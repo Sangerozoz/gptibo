@@ -239,7 +239,7 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
     catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   return <>
-    <p className="admin-panel-footnote">下架后，前台商品卡片和详情页将隐藏，新的直接购买会被拒绝；已有订单仍可处理。拖动排序柄或使用上下按钮调整位置后请保存排序。新增商品需先接入套餐、下单与交付流程。</p>
+    <p className="admin-panel-footnote">展开商品可管理套餐与规则。下架不影响已有订单。</p>
     <div className="direct-admin-list">{ids.map((id, index) => {
       const item = initial.products.find(product => product.id === id)!
       return <div className="direct-admin-row" key={id} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); setIds(reposition(ids, event.dataTransfer.getData('text/plain'), id)) }}>
@@ -250,11 +250,13 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
           <div className="direct-move">
             <Button variant="outline" size="icon" aria-label={`上移 ${item.nameZh}`} disabled={busy || index === 0} onClick={() => setIds(move(ids, index, -1))}><ArrowUp size={14} /></Button>
             <Button variant="outline" size="icon" aria-label={`下移 ${item.nameZh}`} disabled={busy || index === ids.length - 1} onClick={() => setIds(move(ids, index, 1))}><ArrowDown size={14} /></Button>
-            <Button variant="outline" size="icon" aria-label={`${expanded === id ? '收起' : '展开'} ${item.nameZh} 套餐与售价`} aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? null : id)}>{expanded === id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
+            <Button variant="outline" size="icon" aria-label={`${expanded === id ? '收起' : '展开'} ${item.nameZh} 套餐与售价${id === 'codex-sms' ? '及接码规则' : ''}`} aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? null : id)}>{expanded === id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
             <Button variant="outline" onClick={() => setEditing(id)}>编辑</Button>
           </div>
         </div>
-        {expanded === id && <div className="direct-product-details"><ProductPlans productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} /></div>}
+        {expanded === id && <div className="direct-product-details">
+          {id === 'codex-sms' && <SmsDemoSettings revision={revision} />}
+          <ProductPlans productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} /></div>}
         {editing === id && <ProductEditor key={item.version} product={item} categories={categories} onUpdated={onUpdated} onClose={() => setEditing(null)} />}
       </div>
     })}</div>
@@ -265,5 +267,5 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
 export function ProductAdminPage({ revision, onUpdated, partnerModeEnabled }: { revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
   const products = useResource<List<Product>>('/api/admin/direct-store/products', revision)
   const categories = useResource<List<Category>>('/api/admin/direct-store/categories', revision)
-  return <section className="admin-panel"><div className="admin-panel-title"><h2>现有商品</h2><span>当前仅支持编辑已有商品</span></div><SmsDemoSettings revision={revision} /><Feedback error={products.error || categories.error} loading={products.loading || categories.loading} data={products.data && categories.data} />{products.data?.products && categories.data?.categories && <ProductList key={products.data.orderVersion} initial={{ products: products.data.products, orderVersion: products.data.orderVersion }} categories={categories.data.categories} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}</section>
+  return <section className="admin-panel"><div className="admin-panel-title"><h2>现有商品</h2></div><Feedback error={products.error || categories.error} loading={products.loading || categories.loading} data={products.data && categories.data} />{products.data?.products && categories.data?.categories && <ProductList key={products.data.orderVersion} initial={{ products: products.data.products, orderVersion: products.data.orderVersion }} categories={categories.data.categories} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}</section>
 }
