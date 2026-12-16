@@ -187,6 +187,7 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
   const [descriptionZh, setDescriptionZh] = useState(product.descriptionZh)
   const [descriptionEn, setDescriptionEn] = useState(product.descriptionEn)
   const [categoryId, setCategoryId] = useState(product.categoryId)
+  const [cardSize, setCardSize] = useState(product.cardSize)
   const [listed, setListed] = useState(product.listed)
   const [imageMediaId, setImageMediaId] = useState(product.imageMediaId)
   const [imageUrl, setImageUrl] = useState(product.imageUrl)
@@ -194,7 +195,7 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
   const [error, setError] = useState('')
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('')
-    try { await api(`/api/admin/direct-store/products/${product.id}`, { nameZh, nameEn, descriptionZh, descriptionEn, categoryId, listed, imageMediaId, version: product.version }); onUpdated(); onClose() }
+    try { await api(`/api/admin/direct-store/products/${product.id}`, { nameZh, nameEn, descriptionZh, descriptionEn, categoryId, listed, cardSize, imageMediaId, version: product.version }); onUpdated(); onClose() }
     catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   async function addImage(file: File) {
@@ -208,7 +209,12 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
       <form className="direct-admin-form direct-product-editor" onSubmit={event => void save(event)}>
         <div className="direct-admin-fields"><label>中文名称<Input value={nameZh} onChange={event => setNameZh(event.target.value)} maxLength={64} required disabled={busy} /></label><label>英文名称<Input value={nameEn} onChange={event => setNameEn(event.target.value)} maxLength={64} disabled={busy} /></label></div>
         <div className="direct-admin-fields"><label>中文简介<Input value={descriptionZh} onChange={event => setDescriptionZh(event.target.value)} maxLength={200} disabled={busy} /></label><label>英文简介<Input value={descriptionEn} onChange={event => setDescriptionEn(event.target.value)} maxLength={200} disabled={busy} /></label></div>
-        <div className="direct-admin-fields"><label>所属分类<select value={categoryId} onChange={event => setCategoryId(event.target.value)} disabled={busy}>{categories.map(category => <option key={category.id} value={category.id}>{category.nameZh}{category.active ? '' : '（停用）'}</option>)}</select></label><label className="direct-checkbox"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} disabled={busy} />前台上架</label></div>
+        <div className="direct-admin-fields"><label>所属分类<select value={categoryId} onChange={event => setCategoryId(event.target.value)} disabled={busy}>{categories.map(category => <option key={category.id} value={category.id}>{category.nameZh}{category.active ? '' : '（停用）'}</option>)}</select></label>
+          <label>卡片大小<select value={cardSize} onChange={event => setCardSize(event.target.value === 'compact' ? 'compact' : 'large')} disabled={busy}>
+            <option value="large">大卡片</option><option value="compact">小卡片</option>
+          </select></label>
+        </div>
+        <div className="direct-admin-fields"><label className="direct-checkbox"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} disabled={busy} />前台上架</label></div>
         <label className="direct-field-title">商品图片</label><ImageInput url={imageUrl} onUpload={addImage} onRemove={() => { setImageMediaId(null); setImageUrl(null) }} busy={busy} />
         <p className="admin-subtle">不上传图片时继续显示原有商品插画。</p>
         <Feedback error={error} />
@@ -238,7 +244,7 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
         <div className="direct-row-heading">
           <span className="direct-drag-handle" draggable={!busy} title={`拖动排序 ${item.nameZh}`} onDragStart={event => event.dataTransfer.setData('text/plain', id)}><GripVertical size={16} /></span>
           <Package size={17} /><strong>{item.nameZh}</strong>
-          <span>{item.listed ? '已上架' : '已下架'} · {categories.find(category => category.id === item.categoryId)?.nameZh ?? item.categoryId}</span>
+          <span>{item.listed ? '已上架' : '已下架'} · {item.cardSize === 'compact' ? '小卡片' : '大卡片'} · {categories.find(category => category.id === item.categoryId)?.nameZh ?? item.categoryId}</span>
           <div className="direct-move">
             <Button variant="outline" size="icon" aria-label={`上移 ${item.nameZh}`} disabled={busy || index === 0} onClick={() => setIds(move(ids, index, -1))}><ArrowUp size={14} /></Button>
             <Button variant="outline" size="icon" aria-label={`下移 ${item.nameZh}`} disabled={busy || index === ids.length - 1} onClick={() => setIds(move(ids, index, 1))}><ArrowDown size={14} /></Button>

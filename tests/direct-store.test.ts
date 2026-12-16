@@ -148,3 +148,21 @@ test('partner mode can be closed without removing its data or direct orders', as
   assert.equal((await s.request('/api/catalog?partner=' + partner.id.slice(0, 6))).status, 200)
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM partners').get()!.n, 1)
 })
+
+test('product cards default by product and persist through admin edits', async t => {
+  const s = await customerFixture(); t.after(() => s.db.close())
+  const read = async (id: string) => (await (await s.request('/api/admin/direct-store/products/' + id, undefined, s.admin)).json()).product
+  for (const id of ['codex-sms', 'chatgpt', 'grok']) {
+    const endpoint = '/api/admin/direct-store/products/' + id
+    const original = await read(id)
+    assert.equal(original.cardSize, id === 'grok' ? 'compact' : 'large')
+    assert.equal((await s.request(endpoint, { ...original, cardSize: 'invalid' }, s.admin)).status, 400)
+    for (const cardSize of ['compact', 'large']) {
+      const product = await read(id)
+      assert.equal((await s.request(endpoint, { ...product, cardSize }, s.admin)).status, 200)
+      assert.equal((await read(id)).cardSize, cardSize)
+      const catalog = await (await s.request('/api/catalog')).json()
+      assert.equal(catalog.products.find((item: { id: string }) => item.id === id).cardSize, cardSize)
+    }
+  }
+})

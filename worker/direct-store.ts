@@ -4,20 +4,20 @@ import { ApiError, body, json, type Env } from './platform.ts'
 
 type SiteRow = { name_zh: string; name_en: string; logo_media_id: string | null }
 type CategoryRow = { id: string; name_zh: string; name_en: string; sort_order: number; active: number }
-type ProductRow = { id: string; name_zh: string; name_en: string; description_zh: string; description_en: string; category_id: string; sort_order: number; listed: number; image_media_id: string | null }
+type ProductRow = { id: string; name_zh: string; name_en: string; description_zh: string; description_en: string; category_id: string; sort_order: number; listed: number; card_size: 'large' | 'compact'; image_media_id: string | null }
 
 export async function publicDirectStore(env: Env): Promise<DirectStore> {
   const db = env.INTEREST_DB
   const [site, categories, products] = await Promise.all([
     db.prepare('SELECT name_zh,name_en,logo_media_id FROM direct_site WHERE id=1').first<SiteRow>(),
     db.prepare('SELECT id,name_zh,name_en,sort_order,active FROM direct_categories ORDER BY sort_order,id').all<CategoryRow>(),
-    db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,image_media_id FROM direct_products ORDER BY sort_order,id').all<ProductRow>(),
+    db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,card_size,image_media_id FROM direct_products ORDER BY sort_order,id').all<ProductRow>(),
   ])
   if (!site) throw new Error('Direct store settings not initialized')
   return {
     site: { nameZh: site.name_zh, nameEn: site.name_en, logoUrl: directMediaUrl(site.logo_media_id) },
     categories: categories.results.map(row => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, sortOrder: row.sort_order, active: !!row.active })),
-    products: products.results.map(row => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, descriptionZh: row.description_zh, descriptionEn: row.description_en, categoryId: row.category_id, sortOrder: row.sort_order, listed: !!row.listed, imageUrl: directMediaUrl(row.image_media_id) })),
+    products: products.results.map(row => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, descriptionZh: row.description_zh, descriptionEn: row.description_en, categoryId: row.category_id, sortOrder: row.sort_order, listed: !!row.listed, cardSize: row.card_size, imageUrl: directMediaUrl(row.image_media_id) })),
   }
 }
 
@@ -26,7 +26,7 @@ type VersionedCategory = CategoryRow & { version: number }
 type VersionedProduct = ProductRow & { version: number }
 const siteView = (row: VersionedSite) => ({ nameZh: row.name_zh, nameEn: row.name_en, logoMediaId: row.logo_media_id, logoUrl: directMediaUrl(row.logo_media_id), version: row.version })
 const categoryView = (row: VersionedCategory) => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, sortOrder: row.sort_order, active: !!row.active, version: row.version })
-const productView = (row: VersionedProduct) => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, descriptionZh: row.description_zh, descriptionEn: row.description_en, categoryId: row.category_id, sortOrder: row.sort_order, listed: !!row.listed, imageMediaId: row.image_media_id, imageUrl: directMediaUrl(row.image_media_id), version: row.version })
+const productView = (row: VersionedProduct) => ({ id: row.id, nameZh: row.name_zh, nameEn: row.name_en, descriptionZh: row.description_zh, descriptionEn: row.description_en, categoryId: row.category_id, sortOrder: row.sort_order, listed: !!row.listed, cardSize: row.card_size, imageMediaId: row.image_media_id, imageUrl: directMediaUrl(row.image_media_id), version: row.version })
 const textField = (value: unknown, max: number, label: string, required = false) => {
   if (typeof value !== 'string' || Array.from(value.trim()).length > max || (required && !value.trim()) || /[\u0000-\u001f\u007f]/.test(value)) throw new ApiError(`请填写有效的${label}。`)
   return value.trim()
@@ -179,7 +179,7 @@ export async function directStoreAdminRoute(request: Request, env: Env, path: st
   }
   if (path === '/api/admin/direct-store/products/order' && method === 'POST') return ordered(env, 'products', await body(request))
   if (path === '/api/admin/direct-store/products' && method === 'GET') {
-    const rows = (await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,image_media_id,version FROM direct_products ORDER BY sort_order,id').all<VersionedProduct>()).results
+    const rows = (await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,card_size,image_media_id,version FROM direct_products ORDER BY sort_order,id').all<VersionedProduct>()).results
     const state = await db.prepare("SELECT version FROM direct_order_state WHERE kind='products'").first<{ version: number }>()
     return json({ products: rows.map(productView), orderVersion: state?.version ?? 0 })
   }
@@ -187,7 +187,7 @@ export async function directStoreAdminRoute(request: Request, env: Env, path: st
   if (productMatch) {
     const id = productMatch[1]
     if (method === 'GET') {
-      const row = await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,image_media_id,version FROM direct_products WHERE id=?').bind(id).first<VersionedProduct>()
+      const row = await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,card_size,image_media_id,version FROM direct_products WHERE id=?').bind(id).first<VersionedProduct>()
       if (!row) throw new ApiError('商品不存在。', 404)
       return json({ product: productView(row) })
     }
@@ -197,13 +197,15 @@ export async function directStoreAdminRoute(request: Request, env: Env, path: st
     const descriptionZh = textField(data.descriptionZh, 200, '商品中文简介'), descriptionEn = textField(data.descriptionEn, 200, '商品英文简介')
     const categoryId = data.categoryId
     if (typeof categoryId !== 'string' || !await db.prepare('SELECT id FROM direct_categories WHERE id=?').bind(categoryId).first()) throw new ApiError('分类不存在，请重新选择。')
+    const cardSize = data.cardSize
+    if (cardSize !== undefined && cardSize !== 'large' && cardSize !== 'compact') throw new ApiError('请选择有效的卡片大小。')
     const listed = boolField(data.listed, '商品状态'), image = await mediaField(env, data.imageMediaId), event = crypto.randomUUID()
     await db.batch([
-      db.prepare('UPDATE direct_products SET name_zh=?,name_en=?,description_zh=?,description_en=?,category_id=?,listed=?,image_media_id=?,version=version+1,change_id=?,updated_at=? WHERE id=? AND version=?').bind(nameZh, nameEn, descriptionZh, descriptionEn, categoryId, listed, image, event, Date.now(), id, version),
+      db.prepare('UPDATE direct_products SET name_zh=?,name_en=?,description_zh=?,description_en=?,category_id=?,listed=?,card_size=COALESCE(?,card_size),image_media_id=?,version=version+1,change_id=?,updated_at=? WHERE id=? AND version=?').bind(nameZh, nameEn, descriptionZh, descriptionEn, categoryId, listed, cardSize ?? null, image, event, Date.now(), id, version),
       db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'direct-product-update',id,?,? FROM direct_products WHERE id=? AND change_id=?").bind(event, `admin:${env.ADMIN_USERNAME} 更新商品`, Date.now(), id, event),
     ])
     await updated(env, event, '商品已更新，请刷新后重试。')
-    const row = await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,image_media_id,version FROM direct_products WHERE id=?').bind(id).first<VersionedProduct>()
+    const row = await db.prepare('SELECT id,name_zh,name_en,description_zh,description_en,category_id,sort_order,listed,card_size,image_media_id,version FROM direct_products WHERE id=?').bind(id).first<VersionedProduct>()
     return json({ product: productView(row!) })
   }
   throw new ApiError('未找到直营设置接口。', 404)

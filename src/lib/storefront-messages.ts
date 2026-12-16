@@ -61,6 +61,8 @@ export const englishMessages: Readonly<Record<string, string>> = {
   ' / 个': ' / account',
   '待上架': 'Coming soon',
   'Codex 接码': 'Codex SMS',
+  ' / 次': ' / use',
+  '提醒我': 'Notify me',
   '按次服务': 'Pay per use',
   'ChatGPT 四档月度套餐，悬停或聚焦展开全部': 'Four monthly ChatGPT plans. Hover or focus to expand all.',
   '/ 月': '/ month',

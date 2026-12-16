@@ -62,6 +62,8 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
   const xAvailable = xOffers.some(p => p.enabled)
   const xOffer = [...xOffers].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) || a.price_cents - b.price_cents)[0]
   const sms = matches('codex-sms', 'tool', 'Codex 接码 SMS verification')
+  const smsOffer = offers.find(offer => offer.product_id === 'codex-sms')
+  const smsCopy = copy('codex-sms', t('Codex 接码'), t('按次服务'))
   const navigate = (event: MouseEvent<HTMLAnchorElement>, page: string) => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault(); onNavigate(page)
@@ -71,13 +73,46 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
     ...memberships.map(([id, product]) => { const offer = offers.find(p => p.id === id); return { id: product.productId, node: <article key={id} className="store-product membership-product"><div className="store-product-heading"><h3>{copy(product.productId, product.productId === 'gemini' ? 'Gemini Pro' : t('多邻国'), '').name}</h3><span>{t(product.duration + '会员')}</span></div><p className="store-spec">{copy(product.productId, '', t(product.label) + ' · ' + t('邮件交付')).description}</p>{art(product.productId, <MembershipScene productId={product.productId as 'gemini' | 'duolingo'} />)}<div className="store-product-bottom"><span className="store-starting-price">{offer ? <>¥{formatCatalogPrice(offer.price_cents / 100)}<small> / {t(product.duration)}</small></> : <small>{t(offers.length ? '暂未开放' : '价格加载中')}</small>}</span><a className="store-action" href={storefrontHref('product/' + product.productId)} onClick={e => navigate(e, 'product/' + product.productId)}>{t(offer?.enabled ? '查看商品' : '查看详情')}</a></div></article> } }),
     { id: "x-premium", node: xgift && <article className="store-product membership-product x-product"><div className="store-product-heading"><h3>{copy('x-premium', 'X Premium', '').name}</h3><span>{t(offers.length > 0 && !xAvailable ? '暂停售卖' : '会员订阅')}</span></div><p className="store-spec">{copy('x-premium', '', t('3 / 6 个月 · 你的账号，继续精彩')).description}</p>{art('x-premium', <XPremiumScene />)}<div className="store-product-bottom"><span className="store-starting-price">{xOffer ? <>¥{formatCatalogPrice(xOffer.price_cents / 100)}<small>{t(' 起')}</small></> : <small>{t('价格加载中')}</small>}</span><a className="store-action" href={storefrontHref('product/x-premium')} onClick={e => navigate(e, 'product/x-premium')}>{t(xAvailable ? '选择套餐' : '查看详情')}</a></div></article> },
     { id: "gmail", node: gmail && <article className="store-product"><div className="store-product-heading"><h3>{copy('gmail', t('Gmail 账号'), '').name}</h3><span>{t('美国个人白号')}</span></div><p className="store-spec">{copy('gmail', '', t('带 2FA · 账号资料自动邮件交付')).description}</p>{art('gmail', <div className="store-mail-art" aria-hidden="true"><div className="store-envelope" /><span className="store-envelope-label"><Mail size={16} />Gmail</span></div>)}<div className="store-product-bottom"><span className="store-starting-price">{offers.find(p => p.id === 'gmail-account') ? <>¥{formatCatalogPrice(offers.find(p => p.id === 'gmail-account')!.price_cents / 100)}<small>{t(' / 个')}</small></> : <small>{t('价格加载中')}</small>}</span><a className="store-action" href={storefrontHref('product/gmail')} onClick={e => navigate(e, 'product/gmail')}>{t(offers.some(p => p.id === 'gmail-account' && p.enabled) ? '查看商品' : '查看详情')}</a></div></article> },
-    ...upcoming.map(product => ({ id: product.id, compact: true, node: <Button key={product.id} variant="ghost" className="store-compact" onClick={() => { setInterest(product); setInterestOpen(true) }}><ProductMark small productId={product.id} /><span><strong>{copy(product.id, product.name, '').name}</strong><small>{t('待上架')}</small></span><ChevronRight size={16} /></Button> })),
-    { id: 'codex-sms', compact: true, node: sms && <a className="store-compact" href={storefrontHref('product/codex-sms')} onClick={e => navigate(e, 'product/codex-sms')}><ProductMark small productId="codex-sms" /><span><strong>{copy('codex-sms', t('Codex 接码'), '').name}</strong><small>{t(offers.some(o => o.product_id === 'codex-sms' && o.enabled) ? '按次服务' : '暂停售卖')}</small></span><ChevronRight size={16} /></a> },
+    ...upcoming.map(product => {
+      const name = copy(product.id, product.name, '').name
+      const open = () => { setInterest(product); setInterestOpen(true) }
+      const compact = metadata(product.id)?.cardSize !== 'large'
+      return { id: product.id, compact, node: compact
+        ? <Button variant="ghost" className="store-compact" onClick={open}><ProductMark small productId={product.id} /><span><strong>{name}</strong><small>{t('待上架')}</small></span><ChevronRight size={16} /></Button>
+        : <article className="store-product">
+            <div className="store-product-heading"><h3>{name}</h3></div>
+            <p className="store-spec">{copy(product.id, '', t('待上架')).description}</p>
+            {art(product.id, <div className="store-symbol-art"><ProductMark productId={product.id} /></div>)}
+            <div className="store-product-bottom"><span>{t('待上架')}</span><button className="store-action" onClick={open}>{t('提醒我')}</button></div>
+          </article> }
+    }),
+    { id: 'codex-sms', node: sms && <article className="store-product">
+      <div className="store-product-heading"><h3>{smsCopy.name}</h3>{smsOffer && !smsOffer.enabled && <span>{t('暂停售卖')}</span>}</div>
+      <p className="store-spec">{smsCopy.description}</p>
+      {art('codex-sms', <div className="store-symbol-art" aria-hidden="true">
+        <ProductMark productId="codex-sms" /><span className="store-code-preview">••• •••</span>
+      </div>)}
+      <div className="store-product-bottom">
+        <span className="store-starting-price">{smsOffer ? <>¥{formatCatalogPrice(smsOffer.price_cents / 100)}<small>{t(' / 次')}</small></> : <small>{t('价格加载中')}</small>}</span>
+        <a className="store-action" href={storefrontHref('product/codex-sms')} onClick={e => navigate(e, 'product/codex-sms')}>{t(smsOffer?.enabled ? '查看商品' : '查看详情')}</a>
+      </div>
+    </article> },
   ]
   const groups: typeof cards[] = []
   for (const id of normalizeProductOrder(productOrder)) {
-    const card = cards.find(item => item.id === id)
+    let card = cards.find(item => item.id === id)
     if (!card?.node || hiddenProductIds.includes(id)) continue
+    const item = metadata(id)
+    if (item?.cardSize === 'compact' && card.compact === undefined) {
+      const page = 'product/' + id
+      const details = productCopy(item, locale)
+      const available = offers.some(offer => offer.product_id === id && offer.enabled)
+      card = { id, compact: true, node: <a className="store-compact" href={storefrontHref(page)} onClick={e => navigate(e, page)}>
+        <ProductMark small productId={id} />
+        <span><strong>{details.name}</strong><small>{available ? details.description || t('查看商品') : t('暂停售卖')}</small></span>
+        <ChevronRight size={16} />
+      </a> }
+    }
     const last = groups.at(-1)
     if (last && Boolean(last[0].compact) === Boolean(card.compact)) last.push(card)
     else groups.push([card])

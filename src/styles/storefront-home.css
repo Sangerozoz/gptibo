@@ -159,3 +159,11 @@
 }
 
 .store-intro h1,.store-intro p{overflow-wrap:anywhere}
+
+.store-symbol-art {
+  height:185px; margin-top:6px; display:grid; place-content:center; justify-items:center; gap:12px;
+  border-radius:16px; background:radial-gradient(ellipse at center, #73c9ff35, transparent 75%), linear-gradient(125deg,#818cf810,#27cbff12);
+}
+.store-symbol-art .product-mark { width:76px; height:76px; border-radius:22px; background:var(--foreground); color:var(--background); box-shadow:0 8px 24px #15559c20; }
+.store-symbol-art .product-logo { width:48px; height:48px; }
+.store-code-preview { background:var(--card); padding:4px 12px 4px 17px; border-radius:10px; font:600 19px/1.4 monospace; letter-spacing:5px; box-shadow:0 4px 14px #15559c14; }
