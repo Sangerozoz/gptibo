@@ -1938,3 +1938,15 @@ test('order expiry while awaiting a new number does not double count a return',a
   const rules=await s.rules()
   assert.deepEqual([rules.returns,rules.refunds,rules.spent],[1,1,1])
 })
+
+test('daily demo costs sum actual return amounts from Beijing midnight without restoring budget',async t=>{
+  const s=await demoFixture(t)
+  const midnight=Math.floor((Date.now()+28800000)/86400000)*86400000-28800000
+
+  const add=s.db.prepare('INSERT INTO sms_demo_ledger VALUES(?,NULL,?,?,?)')
+  for(const [kind,amount,ts] of [['issue',7,midnight-1],['return',4,midnight-1],['issue',100,midnight],['return',35,midnight+1]] as const) {
+    add.run(crypto.randomUUID(),kind,amount,ts)
+  }
+  const r=await s.rules()
+  assert.deepEqual([r.spent,r.returnedAmount,r.netCost,r.paused],[100,35,65,true])
+})

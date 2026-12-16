@@ -31,12 +31,13 @@ export async function demoSettings(request: Request, env: Env) {
   await sweepDemo(env)
   const start = dayStart(Date.now())
   const rules = await db.prepare(`SELECT minutes,phone_minutes AS phoneMinutes,swaps,cooldown,hourly,issue_hourly AS issueHourly,budget,cost,version, ${spent} spent,
+    (SELECT COALESCE(SUM(amount),0) FROM sms_demo_ledger WHERE kind='return' AND ts>=?) AS returnedAmount,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='return') AS returns,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='blocked' AND ts>=?) AS blocked,
     (SELECT count(*) FROM refund_cases WHERE request_key LIKE 'demo-expiry-%' AND status IN ('pending','approved')) AS refunds
-    FROM sms_demo_rules WHERE id=1`).bind(start,start).first<Rules & {spent:number}>()
+    FROM sms_demo_rules WHERE id=1`).bind(start,start,start).first<Rules & {spent:number; returnedAmount:number}>()
   if (!rules) throw new Error('Missing demo rules')
-  return json({...rules, paused: rules.spent + rules.cost > rules.budget})
+  return json({...rules, netCost: rules.spent - rules.returnedAmount, paused: rules.spent + rules.cost > rules.budget})
 }
 
 export const creationGuard = ` AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${budgetAvailable}

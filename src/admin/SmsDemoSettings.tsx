@@ -16,7 +16,7 @@ const fields = [
 ] as const
 
 type Settings = Record<typeof fields[number][0], number> & {
-  version: number; spent: number; paused: boolean; refunds: number; returns: number; blocked: number
+  version: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
 }
 
 export function SmsDemoSettings({ revision }: { revision: number }) {
@@ -62,13 +62,22 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
       {data?.paused && <strong role="alert">预算不足，已暂停取号</strong>}
     </summary>
     {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={() => setNotice('')}>
+      <section aria-label="今日模拟费用">
+        <p>今日模拟费用 · 北京时间</p>
+        <dl className="sms-demo-costs">
+          <div><dt>累计采购</dt><dd>¥{data.spent}</dd></div>
+          <div><dt>退回金额</dt><dd>¥{data.returnedAmount}</dd></div>
+          <div><dt>净成本</dt><dd>¥{data.netCost}</dd></div>
+        </dl>
+        <p>净成本 = 今日累计采购 − 今日供应商退回。退回金额不恢复采购预算。</p>
+      </section>
       <p>首次取号开始计时。换号只重置单号计时，最晚在整单到期时结束。单号到期自动回收，有次数可手动换号。整单到期或无可用换号机会时登记退款。仅使用模拟数据，不会扣款。</p>
       <div className="direct-admin-fields">
         {fields.map(([key, label, min, max]) => <label key={key}>{label}
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
         </label>)}
       </div>
-      <p>首次取号和每次换号均计入取号上限和采购预算，退回不抵扣今日支出。预算设为 0 时暂停取号。</p>
+      <p>首次取号和每次换号均计入取号上限和采购预算。预算设为 0 时暂停取号。</p>
       <p>用户退款待处理 {data.refunds} 笔 · 模拟供应商累计退回 {data.returns} 次</p>
       <div className="sms-demo-actions">
         <Button type="submit" disabled={loading || saving}>{saving ? '保存中…' : '保存模拟规则'}</Button>
