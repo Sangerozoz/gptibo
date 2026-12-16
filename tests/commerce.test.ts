@@ -2047,3 +2047,31 @@ test('pending third-party checkout rejects codes and direct demo payment without
   }
   assert.equal(s.db.prepare("SELECT 1 FROM sqlite_master WHERE name='demo_codes'").get(),undefined)
 })
+
+test('Resend status is read-only, distinguishes send-only keys and ignores partner auth', async t => {
+  const s = await setup(); t.after(() => s.db.close())
+  const path = '/api/admin/resend/status'
+  assert.equal((await s.request(path)).status,401)
+  assert.equal((await s.request('/api/admin/recharge/status')).status,401)
+  const admin = await s.login()
+  const check = () => s.request(path,undefined,admin)
+  delete s.env.RESEND_API_KEY
+  assert.deepEqual(await (await check()).json(), {configured:false,connected:false})
+  s.env.RESEND_API_KEY = 'private-resend-test'
+  s.env.RESEND_FROM = 'sender@example.test'
+  delete s.env.PARTNER_AUTH_SECRET
+  assert.equal((await (await s.request('/api/admin/overview',undefined,admin)).json()).integrations.resend,true)
+  let status = 200
+  const calls = t.mock.method(globalThis,'fetch',async (url:string,options:RequestInit) => {
+    assert.equal(String(url),'https://api.resend.com/domains?limit=1')
+    assert.equal(options.method,'GET')
+    assert.equal(options.redirect,'manual')
+    return Response.json(status === 200 ? {data:[{name:'private.example'}]} : {name:'restricted_api_key'}, {status})
+  })
+  assert.deepEqual(await (await check()).json(), {configured:true,connected:true})
+  status = 401
+  assert.deepEqual(await (await check()).json(), {configured:true,connected:false,restricted:true})
+  status = 403
+  assert.equal((await check()).status,502)
+  assert.equal(calls.mock.callCount(),3)
+})

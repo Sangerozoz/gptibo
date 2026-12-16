@@ -1,3 +1,4 @@
+import { resendConfigured, resendStatus } from './resend-status.ts'
 import { blocked, creationGuard, creationArgs, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
 import { fivesimConfigured, fivesimProfile } from './fivesim/client.ts'
@@ -12,13 +13,13 @@ import { adminRefunds, customerRefunds } from './refunds.ts'
 import { change, getOrder, settle, settleDue, type Order, type Status } from './order-state.ts'
 import { ApiError, body, cookie, hash, json, randomToken, readCookie, type Env, type Value } from './platform.ts'
 import { authRoute, requireAdmin } from './admin-auth.ts'
-import { emailValue, mailConfigured, partnerAuth } from './partner-auth.ts'
+import { emailValue, partnerAuth } from './partner-auth.ts'
 import { adminPartnerRoutes, partnerCatalog, partnerRoutes, resolvePartner } from './partners.ts'
 import { paymentAction, reconcilePayments } from './payments/service.ts'
 import { alipayConfigured } from './payments/providers.ts'
 import { paymentTesting } from './payments/testing.ts'
 import { supportContactsRoute, supportContactsSettings } from './support-contacts.ts'
-import { checkoutEnabled as supplierCheckoutEnabled, configured as supplierConfigured, productMap, RechargeError } from './recharge/client.ts'
+import { checkoutEnabled as supplierCheckoutEnabled, configured as supplierConfigured, productMap, RechargeError, request as rechargeRequest } from './recharge/client.ts'
 import { supplierSnapshot, snapshotStatement, syncRechargeOrder, rechargeAction, rechargeSummary, findRechargeOrder, reconcileRecharge, expireRechargeOrder, queryPlatformOrder, platformOrderStatus } from './recharge/service.ts'
 import type { SupportContactsSettings } from '../shared/support-contacts.ts'
 import { setRedemptionBlocked } from './order-redemption.ts'
@@ -280,6 +281,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
 
 async function admin(request: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname; const method = request.method; const db = env.INTEREST_DB
+  if (path === '/api/admin/resend/status' && method === 'GET') return json(await resendStatus(env))
+  if (path === '/api/admin/recharge/status' && method === 'GET') {
+    if (!supplierConfigured(env)) return json({ configured: false, connected: false })
+    const products = await rechargeRequest<unknown>(env, '/products')
+    if (!Array.isArray(products)) throw new ApiError('充值服务响应异常。', 502)
+    return json({ configured: true, connected: true })
+  }
   if (path === '/api/admin/fivesim/status' && method === 'GET') {
     if (!fivesimConfigured(env)) return json({ configured: false, connected: false })
     const profile = await fivesimProfile(env)
@@ -293,7 +301,7 @@ async function admin(request: Request, env: Env, url: URL): Promise<Response> {
     const stats = await db.prepare("SELECT COUNT(*) total, SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending, SUM(CASE WHEN status IN ('session','processing','failed') AND refunded_cents<price_cents THEN 1 ELSE 0 END) active, SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) completed, COALESCE(SUM(CASE WHEN mode='demo' AND payment_status='simulated' THEN price_cents ELSE 0 END),0) demo_amount, COALESCE(SUM(CASE WHEN mode='live' AND payment_status='paid' THEN price_cents-MAX(refunded_cents,COALESCE((SELECT t.refunded_cents FROM recharge_orders t WHERE t.order_id=orders.id),0)) ELSE 0 END),0) paid_amount, COALESCE(SUM(CASE WHEN mode='live' THEN MAX(refunded_cents,COALESCE((SELECT t.refunded_cents FROM recharge_orders t WHERE t.order_id=orders.id),0)) ELSE 0 END),0) refund_amount FROM orders WHERE is_test=0").first()
     const interest = await db.prepare('SELECT COUNT(*) total FROM launch_interest').first()
     const recent = (await db.prepare('SELECT orders.*, (SELECT status FROM partner_payouts WHERE id=orders.payout_id) settlement_status FROM orders WHERE is_test=0 ORDER BY created_at DESC LIMIT 6').all<AdminOrder>()).results
-    return json({ stats, interest, recent: await Promise.all(recent.map(o => adminOrder(env, o))), integrations: { alipay: alipayConfigured(env), supplier: supplierConfigured(env), supplierCheckout: supplierCheckoutEnabled(env), resend: mailConfigured(env), fivesim: fivesimConfigured(env) }, mode: supplierCheckoutEnabled(env) ? 'live' : 'demo' })
+    return json({ stats, interest, recent: await Promise.all(recent.map(o => adminOrder(env, o))), integrations: { alipay: alipayConfigured(env), supplier: supplierConfigured(env), supplierCheckout: supplierCheckoutEnabled(env), resend: resendConfigured(env), fivesim: fivesimConfigured(env) }, mode: supplierCheckoutEnabled(env) ? 'live' : 'demo' })
   }
   if (path === '/api/admin/orders' && method === 'GET') {
     await settleDue(env)

@@ -148,7 +148,8 @@ function IntegrationsPage({ revision }: { revision: number }) {
 function RechargeIntegrationsPage({ revision }: { revision: number }) {
   const { data, error, loading } = useResource<{ integrations: { resend: boolean; alipay: boolean; supplier: boolean; supplierCheckout: boolean; fivesim: boolean } }>('/api/admin/overview', revision)
   const [reconciling, setReconciling] = useState(false); const [result, setResult] = useState(''); const [syncError, setSyncError] = useState('')
-  const [checkingFiveSim, setCheckingFiveSim] = useState(false); const [fiveSimResult, setFiveSimResult] = useState(''); const [fiveSimError, setFiveSimError] = useState('')
+  type Check = { state: '检测中' | '已连接' | '权限受限' | '连接异常' | '未配置'; note?: string; revision: number }
+  const [checks, setChecks] = useState<Record<string, Check>>({})
   const running = useRef(false)
   const reconcile = async () => {
     if (running.current) return
@@ -157,29 +158,36 @@ function RechargeIntegrationsPage({ revision }: { revision: number }) {
     catch (e) { setSyncError(errorMessage(e)) }
     finally { running.current = false; setReconciling(false) }
   }
-  const checkFiveSim = async () => {
-    if (checkingFiveSim) return
-    setCheckingFiveSim(true); setFiveSimResult(''); setFiveSimError('')
+  const check = async (id: string) => {
+    const update = (state: Check['state'], note?: string) => setChecks(old => ({ ...old, [id]: { state, note, revision } }))
+    update('检测中')
     try {
-      const status = await api<{ configured: boolean; connected: boolean; balance?: number }>('/api/admin/fivesim/status')
-      setFiveSimResult(status.connected ? `5SIM 连接正常，账户余额 ${status.balance}。` : '5SIM 密钥待配置。')
-    } catch (e) { setFiveSimError(errorMessage(e)) }
-    finally { setCheckingFiveSim(false) }
+      const status = await api<{ connected: boolean; restricted?: boolean; balance?: number }>(`/api/admin/${id}/status`)
+      if (status.restricted) update('权限受限', '仅有发信权限，无法读取域名列表')
+      else if (status.connected) update('已连接', id === 'fivesim' ? `账户余额 ${status.balance}` : id === 'resend' ? '域名列表可读取，未发送邮件' : '商品列表可读取')
+      else update('未配置')
+    } catch (e) { update('连接异常', errorMessage(e)) }
   }
-  const status = (ready: boolean | undefined) => !data ? error ? '暂不可用' : '读取中' : ready ? '已配置' : '待配置'
   const services = [
-    { name: 'Recharge 平台代收 / 充值', detail: 'ChatGPT 收款与自动充值', state: data?.integrations.supplierCheckout ? '已开放' : status(data?.integrations.supplier), icon: Package },
-    { name: 'Resend 邮件', detail: '登录验证码与订单邮件', state: status(data?.integrations.resend), icon: Mail },
-    { name: 'Codex 接码 · 5SIM', detail: data?.integrations.fivesim ? '接口密钥已配置；商品尚未上架' : '接口已准备；密钥待配置，商品尚未上架', state: status(data?.integrations.fivesim), icon: MessageCircle },
+    { id: 'recharge', name: 'Recharge 平台代收 / 充值', detail: data?.integrations.supplierCheckout ? 'ChatGPT 自动充值已开放' : 'ChatGPT 自动充值未开放', ready: data?.integrations.supplier, icon: Package },
+    { id: 'resend', name: 'Resend 邮件', detail: '登录验证码与订单邮件', ready: data?.integrations.resend, icon: Mail },
+    { id: 'fivesim', name: 'Codex 接码 · 5SIM', detail: '只读检测账户，不会取号', ready: data?.integrations.fivesim, icon: MessageCircle },
   ]
   return <section className="integration-service-section">
     <div className="integration-section-title"><div><h2>业务服务</h2><p>充值、交付与通知服务的接入状态。</p></div><Button variant="outline" disabled={reconciling || !data?.integrations.supplier} onClick={() => void reconcile()}><RefreshCw size={14} className={reconciling ? 'integration-spinning' : undefined} />{reconciling ? '核对中…' : '核对充值订单'}</Button></div>
     <Feedback error={error || syncError} loading={loading} data={data} shape="compact" />
     {result && <p className="admin-success" role="status">{result}</p>}
-    <div className="integration-service-rows">{services.map(({name, detail, state, icon: Icon}) => <div key={name}><div className="integration-service-icon"><Icon size={19} /></div><div><h3>{name}</h3><p>{detail}</p></div><span className={`connection-state ${['已配置', '已开放'].includes(state) ? 'is-ready' : ''}`}>{state}</span></div>)}</div>
-    <Button variant="outline" disabled={checkingFiveSim || !data?.integrations.fivesim} onClick={() => void checkFiveSim()}>{checkingFiveSim ? '检测中…' : '检测 5SIM 连接'}</Button>
-    {fiveSimResult && <p className="admin-success" role="status">{fiveSimResult}</p>}
-    {fiveSimError && <p className="admin-error" role="alert">{fiveSimError}</p>}
+    <div className="integration-service-rows">{services.map(({id, name, detail, ready, icon: Icon}) => {
+      const current = checks[id]?.revision === revision ? checks[id] : undefined
+      const state = !data ? error ? '暂不可用' : '读取中' : !ready ? '未配置' : current?.state ?? '已配置，待检测'
+      const tone = state === '已连接' ? 'is-ready' : state === '连接异常' ? 'is-error' : ready && state !== '未配置' ? 'is-pending' : ''
+      return <div key={id}>
+        <div className="integration-service-icon"><Icon size={19} /></div>
+        <div className="integration-service-copy"><h3>{name}</h3><p>{current?.note ?? detail}</p></div>
+        <span role="status" className={`connection-state ${tone}`}>{state}</span>
+        <Button variant="outline" aria-label={`检测 ${name} 连接`} disabled={loading || !ready || state === '检测中'} onClick={() => void check(id)}>检测连接</Button>
+      </div>
+    })}</div>
   </section>
 }
 export default function Admin() {
