@@ -9,7 +9,8 @@ const fields = [
   ['minutes', '整笔订单有效期（分钟）', 1, 60],
   ['swaps', '每单免费换号次数', 0, 5],
   ['cooldown', '换号冷却（秒）', 0, 600],
-  ['hourly', '每用户每小时下单、取号各限（次）', 1, 100],
+  ['hourly', '每用户每小时下单上限（笔）', 1, 100],
+  ['issueHourly', '每用户每小时取号上限（次）', 1, 100],
   ['budget', '每日模拟采购预算（元）', 0, 100000],
   ['cost', '每次模拟取号成本（元）', 1, 1000],
 ] as const
@@ -67,7 +68,7 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
         </label>)}
       </div>
-      <p>换号也计入取号次数和采购预算，退回不抵扣今日支出。预算设为 0 时暂停取号。</p>
+      <p>首次取号和每次换号均计入取号上限和采购预算，退回不抵扣今日支出。预算设为 0 时暂停取号。</p>
       <p>用户退款待处理 {data.refunds} 笔 · 模拟供应商累计退回 {data.returns} 次</p>
       <div className="sms-demo-actions">
         <Button type="submit" disabled={loading || saving}>{saving ? '保存中…' : '保存模拟规则'}</Button>

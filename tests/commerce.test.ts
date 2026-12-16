@@ -1825,28 +1825,34 @@ async function demoFixture(t: import('node:test').TestContext) {
 
 test('timed simulation preserves deadline, rejects cooldown, simultaneous swaps and extra attempts',async t=>{
   const s=await demoFixture(t)
+  const defaults=await s.rules()
+  assert.deepEqual([defaults.swaps,defaults.cooldown,defaults.hourly,defaults.issueHourly],[5,30,5,6])
   const {act,id}=await s.start()
   const initial=(await (await act('acquire-phone',1)).json()).order
   const window=initial.smsDemo
-  assert.equal(window.remaining,2)
-  assert.equal(window.expiresAt-window.nextSwapAt,540000)
+  assert.equal(window.remaining,5)
+  assert.equal(window.nextSwapAt-initial.updatedAt,30000)
   assert.equal((await act('replace-demo',2)).status,429)
   const phones=new Set([initial.smsPhone])
-  for (const version of [2,3]) {
-    s.db.prepare('UPDATE orders SET demo_next=0 WHERE id=?').run(id)
+  let now=initial.updatedAt
+  t.mock.method(Date,'now',()=>now)
+  for (const version of [2,3,4,5,6]) {
+    now+=29999
+    assert.equal((await act('replace-demo',version)).status,429)
+    now+=1
     const responses=await Promise.all([act('replace-demo',version),act('replace-demo',version)])
     assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
     const next=(await responses.find(r=>r.ok)!.json()).order
     assert.equal(next.smsDemo.expiresAt,window.expiresAt)
-    assert.equal(next.smsDemo.remaining,3-version)
+    assert.equal(next.smsDemo.remaining,6-version)
     phones.add(next.smsPhone)
   }
-  assert.equal(phones.size,3)
-  assert.equal((await act('replace-demo',4)).status,429)
-  assert.equal((await act('receive-demo',4)).status,200)
-  assert.equal((await act('replace-demo',5)).status,409)
+  assert.equal(phones.size,6)
+  assert.equal((await act('replace-demo',7)).status,429)
+  assert.equal((await act('receive-demo',7)).status,200)
+  assert.equal((await act('replace-demo',8)).status,409)
   const rules=await s.rules()
-  assert.deepEqual([rules.spent,rules.returns,rules.blocked,rules.refunds],[3,2,2,0])
+  assert.deepEqual([rules.spent,rules.returns,rules.blocked,rules.refunds],[6,5,7,0])
 })
 
 test('expired fixture releases once and opens one full refund case even on concurrent reads',async t=>{
@@ -1872,7 +1878,7 @@ test('admin-only settings, shared daily budget and per-user hourly caps',async t
   const rules=await s.rules()
   const save=(patch:object)=>s.request(rulesEndpoint,{...rules,...patch},s.admin)
   assert.equal((await save({minutes:0})).status,400)
-  assert.equal((await save({hourly:2,budget:1,cooldown:0})).status,200)
+  assert.equal((await save({hourly:2,issueHourly:2,budget:1,cooldown:0})).status,200)
   assert.equal((await save({budget:5})).status,409)
   const a=await s.start(), b=await s.start()
   const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
@@ -1880,7 +1886,7 @@ test('admin-only settings, shared daily budget and per-user hourly caps',async t
   const pair=await Promise.all([a.act('acquire-phone',1),b.act('acquire-phone',1)])
   assert.deepEqual(pair.map(r=>r.status).sort(),[200,429])
   assert.equal((await s.rules()).paused,true)
-  assert.equal((await save({version:rules.version+1,budget:5,hourly:2})).status,200)
+  assert.equal((await save({version:rules.version+1,budget:5,hourly:2,issueHourly:2})).status,200)
   const winning=pair[0].ok?a:b
   assert.equal((await winning.act('replace-demo',2)).status,200)
   assert.equal((await winning.act('replace-demo',3)).status,429)
@@ -1891,7 +1897,7 @@ test('phone expiry releases once, replacement resets only phone timer and respec
   const s=await demoFixture(t)
   const {id,act}=await s.start()
   const rules=await s.rules()
-  const save=(phoneMinutes:number,minutes:number)=>s.request(rulesEndpoint,{...rules,phoneMinutes,minutes},s.admin)
+  const save=(phoneMinutes:number,minutes:number)=>s.request(rulesEndpoint,{...rules,swaps:2,phoneMinutes,minutes},s.admin)
   assert.equal((await save(6,5)).status,400)
   assert.equal((await save(2,8)).status,200)
   const first=(await (await act('acquire-phone',1)).json()).order

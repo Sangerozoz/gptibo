@@ -4,11 +4,11 @@ import type { Order } from './order-state.ts'
 
 const hour = 3600000
 const dayStart = (now: number) => Math.floor((now + 8 * hour) / (24 * hour)) * 24 * hour - 8 * hour
-type Rules = { phoneMinutes: number; minutes: number; swaps: number; cooldown: number; hourly: number; budget: number; cost: number; version: number }
+type Rules = { phoneMinutes: number; minutes: number; swaps: number; cooldown: number; hourly: number; issueHourly: number; budget: number; cost: number; version: number }
 const spent = "(SELECT COALESCE(SUM(amount),0) FROM sms_demo_ledger WHERE kind='issue' AND ts>=?)"
 const budgetAvailable = spent + ' + cost <= budget'
-const fields = ['minutes','phoneMinutes','swaps','cooldown','hourly','budget','cost','version'] as const
-const limits = [[1,60],[1,60],[0,5],[0,600],[1,100],[0,100000],[1,1000],[0,Number.MAX_SAFE_INTEGER]]
+const fields = ['minutes','phoneMinutes','swaps','cooldown','hourly','issueHourly','budget','cost','version'] as const
+const limits = [[1,60],[1,60],[0,5],[0,600],[1,100],[1,100],[0,100000],[1,1000],[0,Number.MAX_SAFE_INTEGER]]
 export async function demoSettings(request: Request, env: Env) {
   if (env.ORDER_TESTING_ENABLED !== 'true') throw new ApiError('未启用本地模拟。',404)
   const db = env.INTEREST_DB
@@ -22,7 +22,7 @@ export async function demoSettings(request: Request, env: Env) {
     if (values[1] > values[0]) throw new ApiError('单个号码有效期不能超过整笔订单有效期。')
     const event = crypto.randomUUID()
     await db.batch([
-      db.prepare('UPDATE sms_demo_rules SET change_id=?,minutes=?,phone_minutes=?,swaps=?,cooldown=?,hourly=?,budget=?,cost=?,version=version+1 WHERE id=1 AND version=?').bind(event,...values),
+      db.prepare('UPDATE sms_demo_rules SET change_id=?,minutes=?,phone_minutes=?,swaps=?,cooldown=?,hourly=?,issue_hourly=?,budget=?,cost=?,version=version+1 WHERE id=1 AND version=?').bind(event,...values),
       db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-demo-settings','codex-sms',?,? FROM sms_demo_rules WHERE change_id=?")
         .bind(event, '更新本地模拟规则 '+JSON.stringify(values),Date.now(),event),
     ])
@@ -30,7 +30,7 @@ export async function demoSettings(request: Request, env: Env) {
   } else if (request.method !== 'GET') throw new ApiError('请求方式不支持。',405)
   await sweepDemo(env)
   const start = dayStart(Date.now())
-  const rules = await db.prepare(`SELECT minutes,phone_minutes AS phoneMinutes,swaps,cooldown,hourly,budget,cost,version, ${spent} spent,
+  const rules = await db.prepare(`SELECT minutes,phone_minutes AS phoneMinutes,swaps,cooldown,hourly,issue_hourly AS issueHourly,budget,cost,version, ${spent} spent,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='return') AS returns,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='blocked' AND ts>=?) AS blocked,
     (SELECT count(*) FROM refund_cases WHERE request_key LIKE 'demo-expiry-%' AND status IN ('pending','approved')) AS refunds
@@ -94,7 +94,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
         AND (demo_until IS NULL OR (demo_until>? AND demo_next<=? AND demo_left>0))
         AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${budgetAvailable} AND
           (SELECT count(*) FROM sms_demo_ledger l JOIN orders x ON l.order_id=x.id
-           WHERE l.kind='issue' AND l.ts>=? AND (x.owner_hash=? OR x.customer_email=?)) < hourly)`)
+           WHERE l.kind='issue' AND l.ts>=? AND (x.owner_hash=? OR x.customer_email=?)) < issue_hourly)`)
       .bind(fixture,fixture,now,now,now,now,now,event,o.id,o.version,now,now,dayStart(now),now-hour,o.owner_hash,o.customer_email)
   const statements = [write,db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
     SELECT ?,id,?,?,'session',status,?,version,? FROM orders WHERE id=? AND last_event_id=?`)
