@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -104,6 +105,7 @@ export function SmsDemoSettings({ enabled, revision, children }: { enabled: bool
 
 function SmsSettings({ revision, children }: { revision: number; children: Plans }) {
   const { data, setData, loading, error, setError, retry } = useSmsDemo(revision)
+  const [expanded, setExpanded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
   async function savePrice(key: typeof countries[number][0], cents: number) {
@@ -143,7 +145,16 @@ function SmsSettings({ revision, children }: { revision: number; children: Plans
   }
 
   if (!data && !error) return children(loading ? { busy: true, rows: [] } : null)
-  return <><section className="sms-demo-settings">
+  return <>
+  {children({
+    busy: loading || saving,
+    rows: data ? countries.map(([key, name]) => ({
+      name, cents: data[key], value: prices[key] ?? String(data[key] / 100),
+      change: value => setPrices(prev => ({ ...prev, [key]: value })),
+      save: cents => savePrice(key, cents),
+    })) : [],
+  })}
+  <section className="sms-demo-settings">
     {data && <form key={fields.map(([key]) => data[key]).join(',')} className="direct-admin-form" onSubmit={save} onChange={event => {
       setError('')
       setNotice('')
@@ -155,32 +166,29 @@ function SmsSettings({ revision, children }: { revision: number; children: Plans
       <div className="direct-product-plan-heading">
         <h3>接码规则 <span className="admin-subtle">本地模拟</span></h3>
         <div className="sms-demo-actions">
-          {notice && <span role="status">{notice}</span>}
-          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存规则'}</Button>
+          {expanded && notice && <span role="status">{notice}</span>}
+          {expanded && <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存规则'}</Button>}
+          <Button type="button" variant="outline" aria-label={expanded ? '收起接码规则' : '展开接码规则'} aria-expanded={expanded} aria-controls="sms-rule-fields" onClick={() => setExpanded(open => !open)}>
+            {expanded ? <>收起 <ChevronUp size={16} /></> : <>展开 <ChevronDown size={16} /></>}
+          </Button>
         </div>
       </div>
-      <div className="direct-admin-fields">
-        {fields.map(([key, label, min, max]) => <label key={key}>{label}
-          <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
-        </label>)}
-      </div>
-      <div aria-live="polite">
-        {invalid && <p className="admin-error">{invalid}</p>}
-        {warnings.length > 0 && <div className="sms-rule-warning">
-          <strong>规则提醒 · 可保存</strong>
-          {warnings.map(message => <p key={message}>{message}</p>)}
-        </div>}
+      <div id="sms-rule-fields" hidden={!expanded}>
+        <div className="direct-admin-fields">
+          {fields.map(([key, label, min, max]) => <label key={key}>{label}
+            <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
+          </label>)}
+        </div>
+        <div aria-live="polite">
+          {invalid && <p className="admin-error">{invalid}</p>}
+          {warnings.length > 0 && <div className="sms-rule-warning">
+            <strong>规则提醒 · 可保存</strong>
+            {warnings.map(message => <p key={message}>{message}</p>)}
+          </div>}
+        </div>
       </div>
     </form>}
     {error && <p className="admin-error" role="alert">{error} {!data && <Button variant="outline" onClick={retry}>重试</Button>}</p>}
   </section>
-  {children({
-    busy: loading || saving,
-    rows: data ? countries.map(([key, name]) => ({
-      name, cents: data[key], value: prices[key] ?? String(data[key] / 100),
-      change: value => setPrices(prev => ({ ...prev, [key]: value })),
-      save: cents => savePrice(key, cents),
-    })) : [],
-  })}
   </>
 }

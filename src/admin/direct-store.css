@@ -63,8 +63,9 @@
 @media(max-width:700px) { .direct-admin-fields { grid-template-columns:1fr; } .direct-row-heading { flex-wrap:wrap; } .direct-move { width:100%; margin-left:0; } }
 @media(max-width:700px) { .direct-category-heading { flex-wrap:nowrap; } .direct-category-heading .direct-move { width:auto; margin-left:auto; } }
 @media(max-width:760px) { .admin-shell .direct-category-heading .direct-move [data-slot=button] { width:32px; height:32px; min-height:32px; } }
-.sms-demo-settings { border-bottom:1px solid var(--border); font-size:13px; }
+.sms-demo-settings { border-top:1px solid var(--border); font-size:13px; }
 .sms-demo-settings .direct-admin-form { padding:18px; gap:14px; }
+#sms-rule-fields:not([hidden]) { display:grid; gap:14px; }
 .sms-demo-settings h3 span { margin-left:6px; font-weight:400; }
 .sms-demo-actions { display:flex; align-items:center; gap:10px; }
 .sms-demo-overview .admin-panel-title { min-height:0; flex-wrap:wrap; }
