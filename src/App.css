@@ -533,7 +533,7 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
   .header-actions .support-button>span { display:none; }
 }
 
-.sms-countries { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
 .sms-countries label { position:relative; display:grid; gap:8px; padding:16px; border:1px solid var(--border); border-radius:14px; cursor:pointer; background:var(--card) }
 .sms-countries label:is(:hover,.is-selected) { border-color:var(--primary) }
 .sms-countries label.is-selected { background:var(--selected-surface); box-shadow:inset 0 0 0 1px var(--primary) }

@@ -31,7 +31,7 @@ export function PurchaseWorkspace({ smsPrices, smsCountry, setSmsCountry, produc
             <div className="product-pitch"><h3 key={selected} className="state-enter">{plan.subtitle}</h3><p>{plan.renewalOnly ? '本套餐仅支持已有订阅续费，暂不支持新开。' : product.pitch}</p></div>
             {isEmail && !isGmail && <MembershipScene productId={product.id as 'gemini' | 'duolingo'} />}
             <div className="plan-label"><span>{smsPrices ? '选择国家' : '选择适合你的计划'}</span><span>{isXGift ? '一次购买' : isEmail ? '一次购买 · ' + product.quantity : isSms ? '按次购买' : '按月订阅'}</span></div>
-            {smsPrices ? <>
+            {smsPrices ?
               <RadioGroup value={smsCountry} onValueChange={v => { if (v === 'GB' || v === 'MX') setSmsCountry?.(v) }} className="sms-countries" aria-label="选择国家">
                 {(['GB', 'MX'] as const).map(code => {
                   const name = code === 'GB' ? '英国' : '墨西哥'
@@ -43,8 +43,7 @@ export function PurchaseWorkspace({ smsPrices, smsCountry, setSmsCountry, produc
                   </label>
                 })}
               </RadioGroup>
-              <p className="mt-3 text-xs text-muted-foreground">OpenAI / ChatGPT · 本地模拟，测试号码为虚构号码，不代表真实国家号码。</p>
-            </> : <RadioGroup value={plan.id} onValueChange={v => setSelected(v as PlanId)} className={`plan-options ${plans.length === 1 ? 'single-plan' : 'subscription-plans'}`} aria-label="商品套餐">
+            : <RadioGroup value={plan.id} onValueChange={v => setSelected(v as PlanId)} className={`plan-options ${plans.length === 1 ? 'single-plan' : 'subscription-plans'}`} aria-label="商品套餐">
               {plans.map(p => <label key={p.id} className={`plan-option ${plan.id === p.id ? 'is-selected' : ''}`}><div className="plan-option-top"><RadioGroupItem value={p.id} disabled={!p.enabled} id={`plan-${p.id}`} aria-label={`${product.name} ${p.name}${p.renewalOnly ? '，仅续费' : ''}`} /><span>{p.name}</span>{p.renewalOnly && <Badge variant="outline" className="renewal-badge">仅续费</Badge>}{p.displayLabel && <span className="recommend-label">{p.displayLabel}</span>}</div><p>{p.enabled ? p.description : '暂停售卖'}</p><div className="plan-price"><span>¥</span><strong>{p.price}</strong><span>/ {product.unit}</span></div></label>)}
             </RadioGroup>}
             <div className="plan-features" key={`features-${selected}`}>{plan.features.map(text => <span key={text}><Check size={14} />{text}</span>)}</div>
