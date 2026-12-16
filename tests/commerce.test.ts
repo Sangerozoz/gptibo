@@ -1950,3 +1950,20 @@ test('daily demo costs sum actual return amounts from Beijing midnight without r
   const r=await s.rules()
   assert.deepEqual([r.spent,r.returnedAmount,r.netCost,r.paused],[100,35,65,true])
 })
+
+test('daily demo sales count completed SMS orders once and net refunds before subtracting costs',async t=>{
+  const s=await demoFixture(t)
+  const {id,act}=await s.start()
+  const totals=async()=>{
+    const r=await s.rules()
+    return [r.salesCents,r.grossProfitCents]
+  }
+  await act('acquire-phone',1)
+  assert.deepEqual(await totals(),[0,-100])
+  await act('receive-demo',2)
+  assert.deepEqual(await totals(),[1000,900])
+  s.db.prepare('UPDATE orders SET refunded_cents=125 WHERE id=?').run(id)
+  assert.deepEqual(await totals(),[875,775])
+  s.db.prepare("UPDATE order_events SET created_at=1 WHERE order_id=? AND to_status='success'").run(id)
+  assert.deepEqual(await totals(),[0,-100])
+})

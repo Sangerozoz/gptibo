@@ -16,6 +16,7 @@ const fields = [
 ] as const
 
 type Settings = Record<typeof fields[number][0], number> & {
+  salesCents: number; grossProfitCents: number
   version: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
 }
 
@@ -41,19 +42,23 @@ function useSmsDemo(revision: number) {
   return { data, setData, loading, error, setError, retry: () => setRefresh(n => n + 1) }
 }
 
+const yuan = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+
 export function SmsDemoOverview({ revision }: { revision: number }) {
   const { data, error, retry } = useSmsDemo(revision)
-  if (error) return <p className="admin-error" role="alert">接码费用加载失败 <Button variant="outline" size="sm" onClick={retry}>重试</Button></p>
+  if (error) return <p className="admin-error" role="alert">接码统计加载失败 <Button variant="outline" size="sm" onClick={retry}>重试</Button></p>
   if (!data) return null
-  return <section className="admin-panel sms-demo-overview" aria-label="今日接码模拟费用">
+  return <section className="admin-panel sms-demo-overview" aria-label="今日接码模拟收支">
     <div className="admin-panel-title">
-      <h2>Codex 接码 · 今日模拟费用</h2>
+      <h2>Codex 接码 · 今日模拟收支</h2>
       <span>北京时间 · 预算 ¥{data.budget} · 拦截 {data.blocked} 次</span>
     </div>
     <dl className="sms-demo-costs">
+      <div title="今日完成订单的金额扣除已退款金额"><dt>销售额</dt><dd>{yuan.format(data.salesCents / 100)}</dd></div>
       <div><dt>累计采购</dt><dd>¥{data.spent}</dd></div>
       <div><dt>退回金额</dt><dd>¥{data.returnedAmount}</dd></div>
       <div><dt>净成本</dt><dd>¥{data.netCost}</dd></div>
+      <div title="销售额减去今日净成本"><dt>毛利润</dt><dd data-loss={data.grossProfitCents < 0}>{yuan.format(data.grossProfitCents / 100)}</dd></div>
     </dl>
     {data.paused && <p className="admin-error" role="alert">预算不足，已暂停取号</p>}
     {data.refunds > 0 && <p className="admin-subtle">待处理退款 {data.refunds} 笔</p>}

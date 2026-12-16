@@ -32,12 +32,18 @@ export async function demoSettings(request: Request, env: Env) {
   const start = dayStart(Date.now())
   const rules = await db.prepare(`SELECT minutes,phone_minutes AS phoneMinutes,swaps,cooldown,hourly,issue_hourly AS issueHourly,budget,cost,version, ${spent} spent,
     (SELECT COALESCE(SUM(amount),0) FROM sms_demo_ledger WHERE kind='return' AND ts>=?) AS returnedAmount,
+    (SELECT COALESCE(SUM(o.price_cents-o.refunded_cents),0) FROM orders o
+      WHERE o.plan='codex-sms-once' AND o.mode='demo' AND o.payment_status='simulated'
+        AND o.status='success' AND o.is_test=0
+        AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id=o.id AND e.to_status='success'
+          AND e.from_status IS NOT 'success' AND e.created_at>=?)) AS salesCents,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='return') AS returns,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='blocked' AND ts>=?) AS blocked,
     (SELECT count(*) FROM refund_cases WHERE request_key LIKE 'demo-expiry-%' AND status IN ('pending','approved')) AS refunds
-    FROM sms_demo_rules WHERE id=1`).bind(start,start,start).first<Rules & {spent:number; returnedAmount:number}>()
+    FROM sms_demo_rules WHERE id=1`).bind(start,start,start,start).first<Rules & {spent:number; returnedAmount:number; salesCents:number}>()
   if (!rules) throw new Error('Missing demo rules')
-  return json({...rules, netCost: rules.spent - rules.returnedAmount, paused: rules.spent + rules.cost > rules.budget})
+  const netCost = rules.spent - rules.returnedAmount
+  return json({...rules, netCost, grossProfitCents: rules.salesCents - netCost * 100, paused: rules.spent + rules.cost > rules.budget})
 }
 
 export const creationGuard = ` AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${budgetAvailable}
