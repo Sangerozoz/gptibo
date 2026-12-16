@@ -30,14 +30,15 @@ export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, 
       {error && <p role="alert" className="copy-error">{error}</p>}
       {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
         {order.status === 'pending' && <>
-          <div className="payment-method"><div className="alipay-mark">支</div><div><strong>支付宝</strong><p>付款流程联调</p></div><Check size={17} /></div>
+          <div className="payment-method"><div className="alipay-mark">支</div><div><strong>本地模拟支付</strong><p>不会实际扣款或调用外部服务</p></div><Check size={17} /></div>
           <div className="payment-preview"><CreditCard size={28} strokeWidth={1.3} /><p>支付流程测试</p><span>不发起收款，可继续检查后续步骤</span></div>
           <div className="total-row"><span>本次合计</span><strong>¥{order.price.toFixed(2)}</strong></div>
-          <AsyncButton className="primary-action" loading={pendingAction === 'pay'} pendingLabel="正在校验付款步骤" onClick={() => action('pay')}>跳过付款，继续测试 <ArrowRight /></AsyncButton>
+          <AsyncButton className="primary-action" loading={pendingAction === 'pay'} pendingLabel="正在确认模拟付款" onClick={() => action('pay')}>确认模拟付款 <ArrowRight /></AsyncButton>
+          <button type="button" className="text-button quiet centered" onClick={() => action('pay-failed')}>模拟付款失败</button>
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
         </>}
         {order.status === 'session' && <>
-          <PaymentConfirmed>付款步骤已通过，可继续检查账号连接。</PaymentConfirmed>
+          <PaymentConfirmed>模拟付款成功，可继续检查账号连接。</PaymentConfirmed>
           <div className="field-group"><label htmlFor="demo-session">ChatGPT Session <LockKeyhole size={14} /></label><textarea id="demo-session" value={credential} readOnly placeholder="点击下方按钮，填入测试凭据" rows={4} /><p>使用固定测试凭据，请勿输入真实登录信息。</p></div>
           <Button variant="outline" className="fill-demo" onClick={() => setCredential(DEMO_SESSION)}><FileCheck2 size={16} />{credential ? '测试凭据已填入' : '填入测试凭据'}{credential && <Check size={15} />}</Button>
           <div className="demo-outcome"><label htmlFor="outcome">测试结果</label><select id="outcome" value={outcome} onChange={e => setOutcome(e.target.value as 'success' | 'failed')}><option value="success">充值成功</option><option value="failed">凭据失效</option></select></div>
@@ -49,6 +50,6 @@ export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, 
         {order.status === 'failed' && <div className="result-body"><div className="result-icon warning"><TriangleAlert size={30} /></div><h3>再试一次，就从这里继续。</h3><p>当前测试场景为「Session 失效」。<br />选项与凭据已保留，调整后即可重试。</p><AsyncButton className="primary-action" loading={pendingAction === 'retry'} pendingLabel="正在恢复订单" onClick={() => action('retry')}><RotateCcw size={16} />重新提交凭据</AsyncButton></div>}
         {order.status === 'cancelled' && <div className="result-body"><div className="result-icon"><X size={30} /></div><h3>这次先到这里。</h3><p>订单已关闭，没有产生任何扣款。<br />随时回来，选择适合你的订阅。</p><Button variant="outline" className="primary-action" onClick={() => onOpenChange(false)}><ChevronLeft size={16} />返回订阅</Button></div>}
       </fieldset>}
-      <div className="checkout-action-feedback">{busy && <RequestNotice key={pendingAction} label={pendingAction === 'pay' ? '正在校验付款步骤，请勿重复提交。' : pendingAction === 'cancel' ? '正在确认订单关闭结果。' : '正在保存操作，完成后自动继续。'} />}</div>
+      <div className="checkout-action-feedback">{busy && <RequestNotice key={pendingAction} label={pendingAction === 'pay' ? '正在确认模拟付款，请勿重复提交。' : pendingAction === 'cancel' ? '正在确认订单关闭结果。' : '正在保存操作，完成后自动继续。'} />}</div>
     </>
 }

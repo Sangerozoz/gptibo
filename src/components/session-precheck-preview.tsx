@@ -32,7 +32,7 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 function PreviewOrder({ selected }: { selected: typeof cases[number] }) {
   const plan: PlanId = selected.id === 'web' || selected.id === 'store' ? 'plus' : 'pro-20x'
   const [submitted, setSubmitted] = useState(false)
-  const [order, setOrder] = useState<ServerOrder>(() => ({ id: 'LOCAL-PREVIEW', plan, planName: plan === 'plus' ? 'Plus' : 'Pro 10×', price: 100, createdAt: Date.now(), updatedAt: Date.now(), version: 1, mode: 'live', status: 'session', paymentStatus: 'paid', fulfillment: { precheckRequired: true, paymentUrl: null, expiresAt: null, rechargeStatus: null, retryKey: null, retryMode: null, canSubmit: true, message: null, accountEmailMasked: null, finishedAt: null } }))
+  const [order, setOrder] = useState<ServerOrder>(() => ({ id: 'LOCAL-PREVIEW', plan, planName: plan === 'plus' ? 'Plus' : 'Pro 20×', price: 100, createdAt: Date.now(), updatedAt: Date.now(), version: 1, mode: 'live', status: 'session', paymentStatus: 'paid', fulfillment: { precheckRequired: true, paymentUrl: null, expiresAt: null, rechargeStatus: null, retryKey: null, retryMode: null, canSubmit: true, message: null, accountEmailMasked: null, finishedAt: null } }))
   const transport: typeof api = async <T,>(path: string, data?: unknown, signal?: AbortSignal): Promise<T> => {
     if (path.endsWith('/session-precheck')) {
       await sleep(selected.id === 'timeout' ? 10000 : 1800, signal)

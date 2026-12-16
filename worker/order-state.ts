@@ -28,13 +28,13 @@ export async function change(env: Env, order: Order, patch: Partial<Order>, acto
   return getOrder(env, order.id)
 }
 export async function settle(env: Env, o: Order) {
-  if (o.redemption_blocked || o.refund_hold || o.refunded_cents >= o.price_cents || o.mode !== 'demo' || o.status !== 'processing' || !o.started_at || Date.now() - o.started_at < 4500) return o
+  if (o.redemption_blocked || o.refund_hold || o.refunded_cents >= o.price_cents || o.mode !== 'demo' || o.payment_status !== 'simulated' || o.status !== 'processing' || !o.started_at || Date.now() - o.started_at < 4500) return o
   try { return await change(env, o, { status: o.outcome === 'failed' ? 'failed' : 'success' }, 'system', 'demo-settle', '历史测试记录已结束，无支付或履约') }
   catch (e) { if (e instanceof ApiError && e.status === 409) return getOrder(env, o.id); throw e }
 }
 
 export async function settleDue(env: Env, partnerId?: string) {
-  const query = env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND redemption_blocked=0 AND refund_hold=0 AND refunded_cents<price_cents AND status='processing' AND started_at <= ?" + (partnerId ? ' AND partner_id=?' : '') + ' ORDER BY started_at LIMIT 100')
+  const query = env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND payment_status='simulated' AND redemption_blocked=0 AND refund_hold=0 AND refunded_cents<price_cents AND status='processing' AND started_at <= ?" + (partnerId ? ' AND partner_id=?' : '') + ' ORDER BY started_at LIMIT 100')
   const due = (await query.bind(...(partnerId ? [Date.now() - 4500, partnerId] : [Date.now() - 4500])).all<Order>()).results
   await Promise.all(due.map(o => settle(env, o)))
 }

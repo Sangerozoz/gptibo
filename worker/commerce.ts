@@ -221,6 +221,12 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         if (env.ORDER_TESTING_ENABLED !== 'true' && data.action !== 'cancel') throw new ApiError('此历史记录不支持继续付款或交付。', 409)
         if (data.version !== o.version) throw new ApiError('订单已更新，请刷新后再操作。', 409)
         const action = data.action
+        if (action === 'pay' || action === 'pay-failed' || action === 'cancel') {
+          if (o.status !== 'pending' || o.payment_status !== 'unpaid') throw new ApiError('订单已处理，请勿重复付款。', 409)
+          if (action === 'pay-failed') throw new ApiError('模拟付款失败，未扣款。请在本订单重试。', 409)
+        } else if (o.payment_status !== 'simulated') {
+          throw new ApiError('请先完成模拟付款。', 409)
+        }
         let patch: Partial<Order> | undefined
         if (action === 'pay' && o.status === 'pending') patch = { status: 'session', payment_status: 'simulated' }
         if (action === 'cancel' && o.status === 'pending') patch = { status: 'cancelled' }
@@ -228,7 +234,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         if ((action === 'submit-success' || action === 'submit-failed') && o.status === 'session' && (o.plan !== 'codex-sms-once' || o.sms_phone)) patch = { status: 'processing', started_at: Date.now(), outcome: action === 'submit-success' ? 'success' : 'failed' }
         if (action === 'retry' && o.status === 'failed') patch = { status: 'session', started_at: null, outcome: null }
         if (!patch) throw new ApiError('当前状态不支持此操作，请刷新订单。', 409)
-        const actionNotes: Record<string, string> = { pay: '测试状态已更新（无实际收款）', cancel: '用户关闭未付款订单', 'acquire-phone': '写入测试号码（不提供接码服务）', 'submit-success': '提交内部任务（成功场景）', 'submit-failed': '提交内部任务（失败场景）', retry: '重新开启内部任务' }
+        const actionNotes: Record<string, string> = { pay: '模拟付款成功（无实际收款）', cancel: '用户关闭未付款订单', 'acquire-phone': '写入测试号码（不提供接码服务）', 'submit-success': '提交内部任务（成功场景）', 'submit-failed': '提交内部任务（失败场景）', retry: '重新开启内部任务' }
         o = await change(env, o, patch, 'customer', String(action), actionNotes[String(action)])
         return json({ order: await customerOrder(env, o) })
       }

@@ -8,7 +8,7 @@ export const PLANS = [
   { id: 'plus', productId: 'chatgpt', name: 'Plus', price: 139, renewalOnly: false, subtitle: '日常灵感，持续在线。', description: '适合日常问答、写作与学习', features: ['写作、学习与灵感探索', '图片理解与创意表达', '个人账号使用体验'] },
   { id: 'pro-5x', productId: 'chatgpt', name: 'Pro 5×', price: 699, renewalOnly: false, subtitle: '选择你的 Pro 订阅。', description: 'Pro 5× 档位，按月订阅', features: ['Pro 5× 订阅', '个人账号使用', '订单进度可查'] },
   // Keep the existing ID for supplier mappings and historical orders.
-  { id: 'pro-20x', productId: 'chatgpt', name: 'Pro 10×', price: 1400, renewalOnly: false, subtitle: '更多额度，继续你的探索。', description: 'Pro 10× 档位，支持新开与续费', features: ['Pro 10× 订阅', '支持新开与续费', '订单进度可查'] },
+  { id: 'pro-20x', productId: 'chatgpt', name: 'Pro 20×', price: 1400, renewalOnly: false, subtitle: '更多额度，继续你的探索。', description: 'Pro 20× 档位，支持新开与续费', features: ['Pro 20× 订阅', '支持新开与续费', '订单进度可查'] },
   { id: 'pro-25x', productId: 'chatgpt', name: 'Pro 25×', price: 4500, renewalOnly: false, subtitle: '更高额度，继续你的探索。', description: 'Pro 25× 档位，支持新开与自动充值', features: ['Pro 25× 订阅', '支持新开 · 自动充值', '订单进度可查'] },
   { id: 'codex-sms-once', productId: 'codex-sms', name: '单次接码', price: 10, renewalOnly: false, subtitle: '一次接码，清楚明了。', description: '接收一次短信验证码', features: ['按次购买', '订单内查看验证码', '无需提交 Session'] },
   { id: 'gemini-pro-18m', productId: 'gemini', name: '18 个月会员', price: 19.9, renewalOnly: false, subtitle: '让灵感，多一点时间。', description: '18 个月会员 · 领取链接邮件交付', features: ['18 个月会员', '邮件领取链接', '自动发货 · 订单页可领取'] },
@@ -20,7 +20,7 @@ export const ORDER_PLANS = [...PLANS, { id: 'pro', productId: 'chatgpt', name: '
 export type PlanId = typeof ORDER_PLANS[number]['id']
 export type OrderStatus = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type DemoOrder = { id: string; plan: PlanId; price: number; createdAt: number; status: OrderStatus; startedAt?: number; outcome?: 'success' | 'failed'; smsPhone?: string; customerEmail?: string | null; refundedCents?: number; platformStatus?: PlatformOrderStatus | null; refundHold?: boolean; redemptionBlocked?: boolean }
-export type OrderAction = 'pay' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
+export type OrderAction = 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
 export const ORDER_LABELS: Record<OrderStatus, string> = { pending: '待付款', session: '待提交凭据', processing: '充值中', success: '已完成', failed: '需重新提交', cancelled: '已关闭' }
 export function orderLabel(order: DemoOrder & { manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
   const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))

@@ -4,7 +4,7 @@ export function catalogPlanDisplayLabel(planId: string, offer?: Pick<CatalogPlan
   return offer?.display_label ?? (planId === 'plus' ? '日常之选' : '')
 }
 
-const subscriptionTiers = [{ id: 'plus', name: 'Plus' }, { id: 'pro-5x', name: 'Pro 5×' }, { id: 'pro-20x', name: 'Pro 10×' }, { id: 'pro-25x', name: 'Pro 25×' }]
+const subscriptionTiers = [{ id: 'plus', name: 'Plus' }, { id: 'pro-5x', name: 'Pro 5×' }, { id: 'pro-20x', name: 'Pro 20×' }, { id: 'pro-25x', name: 'Pro 25×' }]
 export function catalogSubscriptionPlans(offers: CatalogPlan[]) {
   return subscriptionTiers.map(tier => {
     const offer = offers.find(o => o.product_id === 'chatgpt' && o.id === tier.id)

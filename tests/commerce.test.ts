@@ -1773,3 +1773,35 @@ test('admin mailbox comes from server configuration and rotation revokes session
   assert.equal((await mail.send()).status, 503)
   assert.equal(mail.mails.length, 1)
 })
+
+test('demo payment failure, replay and concurrent fulfillment stay isolated per order', async t => {
+  const s = await setup(); t.after(() => s.db.close())
+  const buyer = await s.buyer()
+  const order = await s.create(buyer, 'codex-sms-once', 1000)
+  const act = (action: string, version: number) => s.request('/api/orders/' + order.id + '/demo-actions', { action, version }, buyer)
+  const count = (action: string) => s.db.prepare('SELECT count(*) n FROM order_events WHERE order_id=? AND action=?').get(order.id, action)!.n
+  assert.equal((await act('pay-failed', 0)).status, 409)
+  assert.equal((await act('acquire-phone', 0)).status, 409)
+  assert.equal(count('pay'), 0)
+  s.db.prepare("UPDATE orders SET status='session' WHERE id=?").run(order.id)
+  assert.equal((await act('acquire-phone', 0)).status, 409)
+  s.db.prepare("UPDATE orders SET status='pending' WHERE id=?").run(order.id)
+  for (const [version, action] of ['pay','acquire-phone','submit-success'].entries()) {
+    const replies = await Promise.all([act(action, version), act(action, version)])
+    assert.deepEqual(replies.map(r => r.status).sort(), [200,409])
+    assert.equal((await act(action, version + 1)).status, 409)
+    assert.equal(count(action), 1)
+  }
+  assert.equal(count('pay'), 1)
+})
+
+test('Pro 20× rename preserves Pro 10× receipts and current price', async t => {
+  const s = await setup(); t.after(() => s.db.close())
+  s.db.exec("UPDATE catalog_plans SET name='Pro 10×' WHERE id='pro-20x'")
+  const order = await s.create(await s.buyer(), 'pro-20x', 140000)
+  s.db.exec(readFileSync(new URL('../migrations/0048_pro_20x_name.sql', import.meta.url), 'utf8'))
+  const plan = s.db.prepare("SELECT name,price_cents FROM catalog_plans WHERE id='pro-20x'").get()!
+  assert.equal(plan.name, 'Pro 20×')
+  assert.equal(plan.price_cents, 140000)
+  assert.equal(s.db.prepare('SELECT plan_name FROM orders WHERE id=?').get(order.id)!.plan_name, 'Pro 10×')
+})
