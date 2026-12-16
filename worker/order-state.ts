@@ -1,7 +1,9 @@
+import { demoTransition, sweepDemo } from './sms-demo.ts'
 import { ApiError, type Env } from './platform.ts'
 
 export type Status = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type Order = {
+  demo_until?: number | null; demo_next?: number | null; demo_left?: number | null; last_event_id?: string
   purchase_note?: string
   is_test: number
   customer_email: string | null; refunded_cents: number; refund_hold: number; redemption_blocked: number
@@ -28,12 +30,14 @@ export async function change(env: Env, order: Order, patch: Partial<Order>, acto
   return getOrder(env, order.id)
 }
 export async function settle(env: Env, o: Order) {
+  if (o.mode === 'demo' && o.status === 'session' && o.demo_until && o.demo_until <= Date.now()) return demoTransition(env,o,'demo-expire')
   if (o.redemption_blocked || o.refund_hold || o.refunded_cents >= o.price_cents || o.mode !== 'demo' || o.payment_status !== 'simulated' || o.status !== 'processing' || !o.started_at || Date.now() - o.started_at < 4500) return o
   try { return await change(env, o, { status: o.outcome === 'failed' ? 'failed' : 'success' }, 'system', 'demo-settle', '历史测试记录已结束，无支付或履约') }
   catch (e) { if (e instanceof ApiError && e.status === 409) return getOrder(env, o.id); throw e }
 }
 
 export async function settleDue(env: Env, partnerId?: string) {
+  await sweepDemo(env)
   const query = env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND payment_status='simulated' AND redemption_blocked=0 AND refund_hold=0 AND refunded_cents<price_cents AND status='processing' AND started_at <= ?" + (partnerId ? ' AND partner_id=?' : '') + ' ORDER BY started_at LIMIT 100')
   const due = (await query.bind(...(partnerId ? [Date.now() - 4500, partnerId] : [Date.now() - 4500])).all<Order>()).results
   await Promise.all(due.map(o => settle(env, o)))

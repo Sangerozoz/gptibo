@@ -1,3 +1,4 @@
+import { blocked, creationGuard, creationArgs, demoSettings, demoTransition, demoView, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
 import { fivesimConfigured, fivesimProfile } from './fivesim/client.ts'
 import { isXGiftPlan, xUsername } from '../shared/xgift-products.ts'
@@ -34,7 +35,7 @@ import { adminGmailOrder, confirmGmailNotPurchased, fulfillGmail, gmailCheckoutE
 type Plan = { delivery_instructions: string; partner_enabled: number; display_label: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
 type OrderPartnerSource = { id: string; slug: string; name: string; email: string; wechat: string; qq: string }
 const statuses: Status[] = ['pending', 'session', 'processing', 'success', 'failed', 'cancelled']
-const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsPhone: o.sms_phone ?? undefined, version: o.version })
+const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsDemo: demoView(o), smsPhone: o.sms_phone ?? undefined, version: o.version })
 type AdminOrder = Order & { settlement_status: 'pending' | 'paid' | null }
 const adminOrder = async (env: Env, o: AdminOrder) => ({ ...(await customerOrder(env, o)), platformStatus: await platformOrderStatus(env, o), settlementStatus: o.settlement_status })
 const plans = async (env: Env) => (await env.INTEREST_DB.prepare('SELECT * FROM catalog_plans ORDER BY rowid').all<Plan>()).results
@@ -87,6 +88,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (path === '/api/admin/visitors' && method === 'GET') return json(await adminVisitorSummary(env, url))
       if (path === '/api/admin/support-contacts') return await supportContactsRoute(request, env)
       if (path === '/api/admin/support-contacts/media') return await uploadDirectMedia(request, env)
+      if (path === '/api/admin/direct-store/sms-demo') return await demoSettings(request,env)
       if (path.startsWith('/api/admin/direct-store/')) return await directStoreAdminRoute(request, env, path)
       if (path.startsWith('/api/admin/payments/test')) return await paymentTesting(request, env, url)
       if (path.startsWith('/api/admin/refunds')) return await adminRefunds(request, env, url)
@@ -113,6 +115,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))
       return json({ ...catalog, ...(partner ? {} : await publicDirectStore(env)), supportContacts: support.contacts, announcement, plans: offers, mode: live ? 'live' : 'demo', checkoutEnabled: testing || live || email || xgiftCheckoutEnabled(env), testingEnabled: testing, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }, 200, { 'Server-Timing': `catalog;dur=${(performance.now() - started).toFixed(1)}` })
+    }
+    if (path === '/api/orders/demo-sweep' && method === 'POST' && url.hostname === '127.0.0.1' && env.ORDER_TESTING_ENABLED === 'true') {
+      await sweepDemo(env)
+      return json({ok:true})
     }
     if (path === '/api/orders/verification' && method === 'GET') return json({ enabled: false })
     if (path === '/api/orders/client' && method === 'POST') {
@@ -174,12 +180,15 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const delivery_supplier = isDeliverySupplierPlan(plan.id) ? await delivery_supplierSnapshot(env, plan.id, price, offer?.cost_cents, plan.delivery_instructions) : null
       const gmail = plan.id === 'gmail-account' ? await gmailSnapshot(env, price, offer?.cost_cents, plan.delivery_instructions) : null
       const xgift = isXGiftPlan(plan.id) ? await xgiftSnapshot(env, ownerHash, data) : null
+      const guarded = !live && plan.id === 'codex-sms-once'
+      const guard = guarded ? creationGuard : ''
       const id = 'YMX-' + crypto.randomUUID().replaceAll('-', '').toUpperCase(); const eventId = crypto.randomUUID(); const now = Date.now()
+      const guardArgs = guarded ? creationArgs(now,ownerHash,email) : []
       await env.INTEREST_DB.batch([
-        partner && offer ? env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email,partner_id,partner_name,cost_cents) SELECT ?,?,?,c.id,c.name,pp.price_cents,'pending',?,?,?,?,p.id,p.name,pp.cost_cents FROM catalog_plans c JOIN partner_prices pp ON pp.plan=c.id JOIN partners p ON p.id=pp.partner_id WHERE c.id=? AND c.enabled=1 AND c.version=? AND pp.version=? AND p.id=? AND p.active=1 AND p.version=? AND c.partner_enabled=1 AND NOT EXISTS(SELECT 1 FROM partner_product_order po,json_each(po.hidden_product_ids) h WHERE po.partner_id=p.id AND h.value=c.product_id) ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
-          .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version, offer.version, partner.id, partner.version)
-        : env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email) SELECT ?,?,?,id,name,price_cents,'pending',?,?,?,? FROM catalog_plans WHERE id=? AND enabled=1 AND version=? AND EXISTS(SELECT 1 FROM direct_products WHERE direct_products.id=catalog_plans.product_id AND listed=1) ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
-          .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version),
+        partner && offer ? env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email,partner_id,partner_name,cost_cents) SELECT ?,?,?,c.id,c.name,pp.price_cents,'pending',?,?,?,?,p.id,p.name,pp.cost_cents FROM catalog_plans c JOIN partner_prices pp ON pp.plan=c.id JOIN partners p ON p.id=pp.partner_id WHERE c.id=? AND c.enabled=1 AND c.version=? AND pp.version=? AND p.id=? AND p.active=1 AND p.version=? AND c.partner_enabled=1 AND NOT EXISTS(SELECT 1 FROM partner_product_order po,json_each(po.hidden_product_ids) h WHERE po.partner_id=p.id AND h.value=c.product_id)" + guard + " ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
+          .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version, offer.version, partner.id, partner.version,...guardArgs)
+        : env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email) SELECT ?,?,?,id,name,price_cents,'pending',?,?,?,? FROM catalog_plans WHERE id=? AND enabled=1 AND version=? AND EXISTS(SELECT 1 FROM direct_products WHERE direct_products.id=catalog_plans.product_id AND listed=1)" + guard + " ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
+          .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version,...guardArgs),
         env.INTEREST_DB.prepare('UPDATE orders SET purchase_note=(SELECT purchase_note FROM catalog_plans WHERE id=orders.plan) WHERE id=?').bind(id),
         ...(live ? [env.INTEREST_DB.prepare("UPDATE orders SET mode='live' WHERE id=? AND payment_status='unpaid'").bind(id)] : []),
         ...(xgift ? [await xgiftSnapshotStatement(env, id, xgift)] : []),
@@ -189,6 +198,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         env.INTEREST_DB.prepare("INSERT INTO order_events(id,order_id,actor,action,to_status,note,order_version,created_at) SELECT ?,id,'customer','create','pending',?,0,? FROM orders WHERE id=? ON CONFLICT DO NOTHING").bind(eventId, live ? '创建订单，等待支付' : '创建测试订单', now, id),
       ])
       const created = await env.INTEREST_DB.prepare('SELECT * FROM orders WHERE owner_hash=? AND idempotency_key=?').bind(ownerHash, data.key).first<Order>()
+      if (!created && guarded) return await blocked(env,'已达到每小时下单限额或模拟采购预算不足。')
       if (!created || created.customer_email !== email || created.plan !== plan.id || created.partner_id !== (partner?.id ?? null)) throw new ApiError('商品已更新，请刷新后重试。', 409)
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)
@@ -230,7 +240,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         let patch: Partial<Order> | undefined
         if (action === 'pay' && o.status === 'pending') patch = { status: 'session', payment_status: 'simulated' }
         if (action === 'cancel' && o.status === 'pending') patch = { status: 'cancelled' }
-        if (action === 'acquire-phone' && o.plan === 'codex-sms-once' && o.status === 'session' && !o.sms_phone) patch = { sms_phone: '+1 202-555-0147' }
+        if (o.plan === 'codex-sms-once' && !patch && (o.demo_until || action === 'acquire-phone')) {
+          if (action !== 'receive-demo' && action !== 'replace-demo' && action !== 'acquire-phone') throw new ApiError('当前模拟订单不支持此操作。',409)
+          return json({order: await customerOrder(env,await demoTransition(env,o,action))})
+        }
         if ((action === 'submit-success' || action === 'submit-failed') && o.status === 'session' && (o.plan !== 'codex-sms-once' || o.sms_phone)) patch = { status: 'processing', started_at: Date.now(), outcome: action === 'submit-success' ? 'success' : 'failed' }
         if (action === 'retry' && o.status === 'failed') patch = { status: 'session', started_at: null, outcome: null }
         if (!patch) throw new ApiError('当前状态不支持此操作，请刷新订单。', 409)

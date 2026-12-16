@@ -9,7 +9,7 @@ export const PRODUCTS = [
   { id: 'gmail', name: 'Gmail 账号', category: '邮箱账号', tagline: '美国个人白号，资料自动交付', description: '美国长效个人 Gmail 白号，带 2FA 与验证链接。', pitch: '填写可正常收件的邮箱，付款确认后自动发送账号资料。请在购买当天首次登录，并提前确认登录环境与质保范围。', badge: '个人白号', unit: '个', quantity: '1 个账号', method: '自动邮件发货', defaultPlan: 'gmail-account' as PlanId },
 ] as const
 export type ProductId = typeof PRODUCTS[number]['id']
-export const SMS_STEPS = ['选择付款', '获取手机号', '查询结果'] as const
+export const SMS_STEPS = ['选择付款', '获取手机号', '接收结果'] as const
 export const UPCOMING_PRODUCTS = [
   { id: 'claude', name: 'Claude', category: 'AI 订阅', description: 'Claude 订阅服务，暂未开放购买。', tags: ['套餐待公布', '交付方式待公布'] },
   { id: 'grok', name: 'Grok', category: 'AI 订阅', description: 'Grok 订阅服务，暂未开放购买。', tags: ['套餐待公布', '交付方式待公布'] },

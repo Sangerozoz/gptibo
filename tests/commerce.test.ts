@@ -642,6 +642,9 @@ test('state transitions require payment and phone acquisition; concurrent action
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM order_events').get()!.n, 2)
   assert.equal((await action('submit-success', 1)).status, 409)
   assert.equal((await action('acquire-phone', 1)).status, 200)
+  assert.equal((await action('submit-failed', 2)).status, 409)
+  // Existing orders issued before the timed simulation retain the legacy query flow.
+  s.db.prepare('UPDATE orders SET demo_until=NULL WHERE id=?').run(order.id)
   assert.equal((await action('submit-failed', 2)).status, 200)
   s.db.prepare('UPDATE orders SET started_at=?').run(Date.now() - 5000)
   const result = (await (await s.request('/api/orders/' + order.id, undefined, buyer)).json()).order
@@ -1786,7 +1789,7 @@ test('demo payment failure, replay and concurrent fulfillment stay isolated per 
   s.db.prepare("UPDATE orders SET status='session' WHERE id=?").run(order.id)
   assert.equal((await act('acquire-phone', 0)).status, 409)
   s.db.prepare("UPDATE orders SET status='pending' WHERE id=?").run(order.id)
-  for (const [version, action] of ['pay','acquire-phone','submit-success'].entries()) {
+  for (const [version, action] of ['pay','acquire-phone','receive-demo'].entries()) {
     const replies = await Promise.all([act(action, version), act(action, version)])
     assert.deepEqual(replies.map(r => r.status).sort(), [200,409])
     assert.equal((await act(action, version + 1)).status, 409)
@@ -1804,4 +1807,82 @@ test('Pro 20× rename preserves Pro 10× receipts and current price', async t =>
   assert.equal(plan.name, 'Pro 20×')
   assert.equal(plan.price_cents, 140000)
   assert.equal(s.db.prepare('SELECT plan_name FROM orders WHERE id=?').get(order.id)!.plan_name, 'Pro 10×')
+})
+
+const rulesEndpoint = '/api/admin/direct-store/sms-demo'
+async function demoFixture(t: import('node:test').TestContext) {
+  const s = await setup(); t.after(() => s.db.close())
+  const buyer = await s.buyer(), admin = await s.login()
+  const rules = async () => (await s.request(rulesEndpoint,undefined,admin)).json()
+  const start = async () => {
+    const {id} = await s.create(buyer,'codex-sms-once',1000)
+    const act = (action:string, version:number) => s.request('/api/orders/'+id+'/demo-actions',{action,version},buyer)
+    assert.equal((await act('pay',0)).status,200)
+    return {id,act}
+  }
+  return {...s,buyer,admin,rules,start}
+}
+
+test('timed simulation preserves deadline, rejects cooldown, simultaneous swaps and extra attempts',async t=>{
+  const s=await demoFixture(t)
+  const {act,id}=await s.start()
+  const initial=(await (await act('acquire-phone',1)).json()).order
+  const window=initial.smsDemo
+  assert.equal(window.remaining,2)
+  assert.equal(window.expiresAt-window.nextSwapAt,540000)
+  assert.equal((await act('replace-demo',2)).status,429)
+  const phones=new Set([initial.smsPhone])
+  for (const version of [2,3]) {
+    s.db.prepare('UPDATE orders SET demo_next=0 WHERE id=?').run(id)
+    const responses=await Promise.all([act('replace-demo',version),act('replace-demo',version)])
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+    const next=(await responses.find(r=>r.ok)!.json()).order
+    assert.equal(next.smsDemo.expiresAt,window.expiresAt)
+    assert.equal(next.smsDemo.remaining,3-version)
+    phones.add(next.smsPhone)
+  }
+  assert.equal(phones.size,3)
+  assert.equal((await act('replace-demo',4)).status,429)
+  assert.equal((await act('receive-demo',4)).status,200)
+  assert.equal((await act('replace-demo',5)).status,409)
+  const rules=await s.rules()
+  assert.deepEqual([rules.spent,rules.returns,rules.blocked,rules.refunds],[3,2,2,0])
+})
+
+test('expired fixture releases once and opens one full refund case even on concurrent reads',async t=>{
+  const s=await demoFixture(t)
+  const {act,id}=await s.start()
+  await act('acquire-phone',1)
+  s.db.prepare('UPDATE orders SET demo_until=? WHERE id=?').run(Date.now()-1,id)
+  await Promise.all([s.rules(),s.request('/api/orders/'+id,undefined,s.buyer)])
+  const o=(await (await s.request('/api/orders/'+id,undefined,s.buyer)).json()).order
+  assert.equal(o.status,'failed')
+  assert.equal(o.smsPhone,undefined)
+  assert.ok(o.smsDemo.expired && o.refundHold)
+  assert.equal((await act('receive-demo',o.version)).status,409)
+  assert.equal((await act('replace-demo',o.version)).status,409)
+  const rules=await s.rules()
+  assert.deepEqual([rules.refunds,rules.returns],[1,1])
+  assert.equal(s.db.prepare('SELECT requested_cents FROM refund_cases WHERE order_id=?').get(id)!.requested_cents,1000)
+})
+
+test('admin-only settings, shared daily budget and per-user hourly caps',async t=>{
+  const s=await demoFixture(t)
+  assert.equal((await s.request(rulesEndpoint)).status,401)
+  const rules=await s.rules()
+  const save=(patch:object)=>s.request(rulesEndpoint,{...rules,...patch},s.admin)
+  assert.equal((await save({minutes:0})).status,400)
+  assert.equal((await save({hourly:2,budget:1,cooldown:0})).status,200)
+  assert.equal((await save({budget:5})).status,409)
+  const a=await s.start(), b=await s.start()
+  const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
+  assert.equal((await create()).status,429)
+  const pair=await Promise.all([a.act('acquire-phone',1),b.act('acquire-phone',1)])
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,429])
+  assert.equal((await s.rules()).paused,true)
+  assert.equal((await save({version:1,budget:5,hourly:2})).status,200)
+  const winning=pair[0].ok?a:b
+  assert.equal((await winning.act('replace-demo',2)).status,200)
+  assert.equal((await winning.act('replace-demo',3)).status,429)
+  assert.equal((await s.rules()).spent,2)
 })

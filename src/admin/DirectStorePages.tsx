@@ -13,6 +13,7 @@ import { prepareProductImage } from '@/lib/prepare-product-image'
 import { Feedback } from '@/components/workspace-loading'
 import { ProductPlans } from './ProductPlans'
 import type { DirectCategory, DirectProduct, DirectSite } from '../../shared/direct-store'
+import { SmsDemoSettings } from './SmsDemoSettings'
 import './direct-store.css'
 
 type Site = DirectSite & { logoMediaId: string | null; version: number }
@@ -263,5 +264,5 @@ function ProductList({ initial, categories, revision, onUpdated, partnerModeEnab
 export function ProductAdminPage({ revision, onUpdated, partnerModeEnabled }: { revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
   const products = useResource<List<Product>>('/api/admin/direct-store/products', revision)
   const categories = useResource<List<Category>>('/api/admin/direct-store/categories', revision)
-  return <section className="admin-panel"><div className="admin-panel-title"><h2>现有商品</h2><span>当前仅支持编辑已有商品</span></div><Feedback error={products.error || categories.error} loading={products.loading || categories.loading} data={products.data && categories.data} />{products.data?.products && categories.data?.categories && <ProductList key={products.data.orderVersion} initial={{ products: products.data.products, orderVersion: products.data.orderVersion }} categories={categories.data.categories} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}</section>
+  return <section className="admin-panel"><div className="admin-panel-title"><h2>现有商品</h2><span>当前仅支持编辑已有商品</span></div><SmsDemoSettings revision={revision} /><Feedback error={products.error || categories.error} loading={products.loading || categories.loading} data={products.data && categories.data} />{products.data?.products && categories.data?.categories && <ProductList key={products.data.orderVersion} initial={{ products: products.data.products, orderVersion: products.data.orderVersion }} categories={categories.data.categories} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}</section>
 }
