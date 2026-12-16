@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage, RequestError } from '@/lib/api'
 
-import { parsePlanPrice } from './product-plans'
+
 
 const countries = [['gbCents', '英国'], ['mxCents', '墨西哥']] as const
 const endpoint = '/api/admin/direct-store/sms-demo'
@@ -92,7 +92,11 @@ function checkRules(r: Settings) {
   return { invalid: '', warnings }
 }
 
-type Plans = (prices: ReactNode) => ReactNode
+export type CountryPricing = {
+  busy: boolean
+  rows: { name: string; cents: number; value: string; change: (value: string) => void; save: (cents: number) => Promise<void> }[]
+}
+type Plans = (prices: CountryPricing | null) => ReactNode
 
 export function SmsDemoSettings({ enabled, revision, children }: { enabled: boolean; revision: number; children: Plans }) {
   return enabled ? <SmsSettings revision={revision}>{children}</SmsSettings> : children(null)
@@ -102,28 +106,20 @@ function SmsSettings({ revision, children }: { revision: number; children: Plans
   const { data, setData, loading, error, setError, retry } = useSmsDemo(revision)
   const [saving, setSaving] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
-  const [priceNotice, setPriceNotice] = useState('')
-  const [priceError, setPriceError] = useState('')
-  const value = (key: 'gbCents' | 'mxCents') => prices[key] ?? ((data?.[key] ?? 0) / 100).toFixed(2)
-
-  async function savePrices() {
+  async function savePrice(key: typeof countries[number][0], cents: number) {
     if (!data || saving || loading) return
-    const gbCents = parsePlanPrice(value('gbCents'))
-    const mxCents = parsePlanPrice(value('mxCents'))
-    if (gbCents === null || mxCents === null) {
-      setPriceError('售价需为 0.01–100000 元，最多两位小数。')
-      return
-    }
     setSaving(true)
     try {
       const rules = Object.fromEntries(fields.map(([key]) => [key, data[key]]))
-      const next = await api<Settings>(endpoint, { ...rules, gbCents, mxCents, version: data.version })
+      const next = await api<Settings>(endpoint, { ...rules, gbCents: data.gbCents, mxCents: data.mxCents, [key]: cents, version: data.version })
       setData(next)
       setDraft(old => old?.version === data.version ? { ...old, version: next.version } : undefined)
-      setPrices({})
-      setPriceError('')
-      setPriceNotice('售价已保存')
-    } catch (e) { setPriceError(errorMessage(e)) }
+      setPrices(prev => {
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+    }
     finally { setSaving(false) }
   }
   const [notice, setNotice] = useState('')
@@ -146,7 +142,7 @@ function SmsSettings({ revision, children }: { revision: number; children: Plans
     finally { setSaving(false) }
   }
 
-  if (!data && !error) return children(loading ? <tr><td colSpan={5}>售价加载中…</td></tr> : null)
+  if (!data && !error) return children(loading ? { busy: true, rows: [] } : null)
   return <><section className="sms-demo-settings">
     {data && <form key={fields.map(([key]) => data[key]).join(',')} className="direct-admin-form" onSubmit={save} onChange={event => {
       setError('')
@@ -178,24 +174,13 @@ function SmsSettings({ revision, children }: { revision: number; children: Plans
     </form>}
     {error && <p className="admin-error" role="alert">{error} {!data && <Button variant="outline" onClick={retry}>重试</Button>}</p>}
   </section>
-  {children(data ? <>
-    {countries.map(([key, name], index) => <tr key={key}>
-      <td colSpan={2}>{name}</td>
-      <td className="direct-plan-price"><label><span>¥</span>
-        <Input aria-label={name + '售价（元/次）'} inputMode="decimal" value={value(key)} disabled={loading || saving}
-          onChange={event => {
-            setPrices({ ...prices, [key]: event.target.value })
-            setPriceNotice('')
-            setPriceError('')
-          }} />
-        <small>/ 次</small>
-      </label></td>
-      {index === 0 && <td colSpan={2} rowSpan={2}>
-        <Button type="button" disabled={loading || saving || !countries.some(([k]) => parsePlanPrice(value(k)) !== data[k])} onClick={savePrices}>保存售价</Button>
-        {priceNotice && <p role="status">{priceNotice}</p>}
-        {priceError && <p role="alert" className="admin-error">{priceError}</p>}
-      </td>}
-    </tr>)}
-  </> : <tr><td colSpan={5}>售价加载失败</td></tr>)}
+  {children({
+    busy: loading || saving,
+    rows: data ? countries.map(([key, name]) => ({
+      name, cents: data[key], value: prices[key] ?? String(data[key] / 100),
+      change: value => setPrices(prev => ({ ...prev, [key]: value })),
+      save: cents => savePrice(key, cents),
+    })) : [],
+  })}
   </>
 }

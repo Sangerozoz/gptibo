@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import type { CountryPricing } from './SmsDemoSettings'
+import { useState } from 'react'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { Check, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -64,50 +65,62 @@ function PlanEditor({ plan, onClose, onUpdated, partnerModeEnabled }: { plan: Ca
   </Dialog>
 }
 
-function PlanRow({ countryPricing, plan, onUpdated, onSettings }: { countryPricing: ReactNode; plan: CatalogPlan; onUpdated: () => void; onSettings: () => void }) {
+function PlanRow({ countryPricing, plan, onUpdated, onSettings }: { countryPricing: CountryPricing | null; plan: CatalogPlan; onUpdated: () => void; onSettings: () => void }) {
   const [price, setPrice] = useState(String(plan.price_cents / 100))
   const [label, setLabel] = useState(plan.display_label ?? '')
   const [enabled, setEnabled] = useState(Boolean(plan.enabled))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const priceCents = parsePlanPrice(price)
-  const dirty = priceCents !== plan.price_cents || enabled !== Boolean(plan.enabled) || label.trim() !== (plan.display_label ?? '')
+  const [activeRow, setActiveRow] = useState('')
+  const sharedDirty = enabled !== Boolean(plan.enabled) || label.trim() !== (plan.display_label ?? '')
+  const locked = busy || !!countryPricing?.busy
+  const rows = countryPricing?.rows ?? [{ name: plan.name, cents: plan.price_cents, value: price, change: setPrice, save: undefined }]
+  if (!rows.length) return <tr><td colSpan={5}>正在等待国家售价数据</td></tr>
 
-  async function save() {
-    if (busy || !dirty) return
-    if (priceCents === null) {
-      setError('请输入 0.01–100000 元的价格，最多两位小数。')
-      return
+  return <>{rows.map(row => {
+    const priceCents = parsePlanPrice(row.value)
+    const dirty = priceCents !== row.cents || sharedDirty
+    const rowError = activeRow === row.name && error
+    async function save() {
+      if (locked || !dirty) return
+      setActiveRow(row.name)
+      if (priceCents === null) {
+        setError('请输入 0.01–100000 元的价格，最多两位小数。')
+        return
+      }
+      if (Array.from(label.trim()).length > 20) {
+        setError('套餐标签最多 20 个字符。')
+        return
+      }
+      setBusy(true)
+      setError('')
+      try {
+        if (row.save && priceCents !== row.cents) await row.save(priceCents)
+        if (row.save && !sharedDirty) return
+        const planPrice = row.save ? plan.price_cents : priceCents
+        await api(`/api/admin/plans/${plan.id}`, {
+          priceCents: planPrice, enabled, displayLabel: label.trim(), version: plan.version,
+          note: planUpdateNote(plan, { priceCents: planPrice, enabled, displayLabel: label.trim() }),
+        })
+        onUpdated()
+      } catch (cause) {
+        setError(errorMessage(cause))
+      } finally {
+        setBusy(false)
+      }
     }
-    if (Array.from(label.trim()).length > 20) {
-      setError('套餐标签最多 20 个字符。')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await api(`/api/admin/plans/${plan.id}`, {
-        priceCents, enabled, displayLabel: label.trim(), version: plan.version,
-        note: planUpdateNote(plan, { priceCents, enabled, displayLabel: label.trim() }),
-      })
-      onUpdated()
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
 
-  return <><tr>
-    <td>{plan.name}</td>
-    <td className="direct-plan-label"><label><span className="sr-only">{plan.name} 标签</span><Input value={label} onChange={event => { setLabel(event.target.value); setError('') }} placeholder="无标签" maxLength={20} disabled={busy} /></label></td>
-    <td className="direct-plan-price">{countryPricing ? <span className="admin-subtle">按国家定价</span> : <label><span className="sr-only">{plan.name} 售价（元）</span><span>¥</span><Input value={price} onChange={event => { setPrice(event.target.value); setError('') }} inputMode="decimal" disabled={busy} aria-invalid={Boolean(error && priceCents === null)} /><small>/ {emailProduct(plan.id)?.duration ?? (plan.product_id === 'chatgpt' ? '月' : '次')}</small></label>}</td>
-    <td><label className="direct-plan-availability"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} disabled={busy} aria-label={`${plan.name} 套餐上架`} /><span>{enabled ? '已上架' : '已下架'}</span></label></td>
-    <td><div className="direct-plan-actions"><Button type="button" variant="outline" aria-label={`保存 ${plan.name} 套餐`} disabled={busy || !dirty} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</Button><Button type="button" variant="ghost" size="icon" title={`编辑 ${plan.name} 其他设置`} aria-label={`编辑 ${plan.name} 其他设置`} disabled={busy || dirty} onClick={onSettings}><Pencil size={15} /></Button></div>{error && <p className="admin-error" role="alert">{error}</p>}</td>
-  </tr>{countryPricing}</>
+    return <tr key={row.name}>
+      <td>{row.name}</td>
+      <td className="direct-plan-label" title={countryPricing ? "两国共用套餐标签" : undefined}><label><span className="sr-only">{row.name} 标签</span><Input value={label} onChange={event => { setLabel(event.target.value); setError('') }} placeholder="无标签" maxLength={20} disabled={locked} /></label></td>
+      <td className="direct-plan-price"><label><span className="sr-only">{row.name} 售价（元）</span><span>¥</span><Input value={row.value} onChange={event => { row.change(event.target.value); setError('') }} inputMode="decimal" disabled={locked} aria-invalid={Boolean(rowError && priceCents === null)} /><small>/ {emailProduct(plan.id)?.duration ?? (plan.product_id === 'chatgpt' ? '月' : '次')}</small></label></td>
+      <td><label className="direct-plan-availability" title={countryPricing ? "两国同步上下架" : undefined}><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} disabled={locked} aria-label={`${row.name} 套餐上架`} /><span>{enabled ? '已上架' : '已下架'}</span></label></td>
+      <td><div className="direct-plan-actions"><Button type="button" variant="outline" aria-label={`保存 ${row.name} 套餐`} disabled={locked || !dirty} onClick={() => void save()}>{busy && activeRow === row.name ? '保存中…' : '保存'}</Button><Button type="button" variant="ghost" size="icon" title={`编辑 ${row.name} 其他设置`} aria-label={`编辑 ${row.name} 其他设置`} disabled={locked || dirty} onClick={onSettings}><Pencil size={15} /></Button></div>{rowError && <p className="admin-error" role="alert">{error}</p>}</td>
+    </tr>
+  })}</>
 }
 
-export function ProductPlans({ countryPricing, productId, productName, listed, revision, onUpdated, partnerModeEnabled }: { countryPricing: ReactNode; productId: string; productName: string; listed: boolean; revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
+export function ProductPlans({ countryPricing, productId, productName, listed, revision, onUpdated, partnerModeEnabled }: { countryPricing: CountryPricing | null; productId: string; productName: string; listed: boolean; revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
   const { data, error, loading } = useResource<{ plans: CatalogPlan[] }>('/api/admin/plans', revision)
   const audit = useResource<{ rows: PlanAudit[] }>('/api/admin/audit', revision)
   const [edit, setEdit] = useState<CatalogPlan>()
@@ -116,9 +129,9 @@ export function ProductPlans({ countryPricing, productId, productName, listed, r
 
   return <div className="direct-product-plans">
     <div className="direct-product-plan-heading"><h3>套餐与售价</h3><Button type="button" onClick={() => setCreateOpen(true)}>新增</Button></div>
-    <p className="admin-subtle">只有商品已上架且套餐允许创建新订单时，客户才可购买。{listed ? '' : '当前商品已下架。'}</p>
+    <p className="admin-subtle">{countryPricing ? '两国售价分别保存，标签和上下架状态同步。' : '只有商品已上架且套餐允许创建新订单时，客户才可购买。'}{listed ? '' : '当前商品已下架。'}</p>
     <Feedback error={error} loading={loading} data={data} />
-    {data && (selection.plans.length ? <div className="admin-table-scroll"><table className="admin-table"><thead><tr><th>套餐</th><th>标签</th><th>售价（元）</th><th>上架状态</th><th><span className="sr-only">操作</span></th></tr></thead><tbody>{selection.plans.map(plan => <PlanRow countryPricing={plan.id === 'codex-sms-once' && countryPricing} key={`${plan.id}:${plan.version}`} plan={plan} onUpdated={onUpdated} onSettings={() => setEdit(plan)} />)}</tbody></table></div> : <p className="direct-product-empty">该商品暂无套餐。新增套餐需先接入下单与交付流程。</p>)}
+    {data && (selection.plans.length ? <div className="admin-table-scroll"><table className="admin-table"><thead><tr><th>套餐</th><th>标签</th><th>售价（元）</th><th>上架状态</th><th><span className="sr-only">操作</span></th></tr></thead><tbody>{selection.plans.map(plan => <PlanRow countryPricing={plan.id === 'codex-sms-once' ? countryPricing : null} key={`${plan.id}:${plan.version}`} plan={plan} onUpdated={onUpdated} onSettings={() => setEdit(plan)} />)}</tbody></table></div> : <p className="direct-product-empty">该商品暂无套餐。新增套餐需先接入下单与交付流程。</p>)}
     {selection.plans.length > 0 && <div className="direct-product-plan-audit">
       <h3>套餐修改记录</h3>
       <Feedback error={audit.error} loading={audit.loading} data={audit.data} shape="compact" />
