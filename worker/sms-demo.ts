@@ -62,17 +62,17 @@ export async function blocked(env: Env, message: string): Promise<never> {
   throw new ApiError(message,429)
 }
 
-export async function reserveDemoPayment(env:Env,o:Order):Promise<Order> {
+export async function reserveDemoPayment(env:Env,o:Order,digest:string):Promise<Order> {
   const db=env.INTEREST_DB, now=Date.now(), event=crypto.randomUUID()
   await db.batch([
-    db.prepare(`UPDATE orders SET status='session',payment_status='simulated',demo_claim_until=?,
+    db.prepare(`UPDATE orders SET status='session',payment_status='simulated',demo_digest=?,demo_claim_until=?,
       demo_reserved_cost=(SELECT cost FROM sms_demo_rules), version=version+1,updated_at=?,last_event_id=?
       WHERE id=? AND version=? AND mode='demo' AND plan='codex-sms-once' AND status='pending'
       AND payment_status='unpaid' AND refund_hold=0 AND redemption_blocked=0
       AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0)`)
-      .bind(now+300000,now,event,o.id,o.version,...capacityArgs(now,o.owner_hash,o.customer_email)),
+      .bind(digest,now+300000,now,event,o.id,o.version,...capacityArgs(now,o.owner_hash,o.customer_email)),
     db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
-      SELECT ?,id,'customer','pay','pending','session','模拟付款成功，已预留首号',version,?
+      SELECT ?,id,'customer','pay','pending','session','CDK 模拟兑换成功，已预留首号',version,?
       FROM orders WHERE id=? AND last_event_id=?`).bind(event,now,o.id,event),
   ])
   const current=await db.prepare('SELECT * FROM orders WHERE id=?').bind(o.id).first<Order>()

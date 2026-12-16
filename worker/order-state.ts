@@ -3,6 +3,7 @@ import { ApiError, type Env } from './platform.ts'
 
 export type Status = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type Order = {
+  demo_digest?: string | null
   demo_country?: 'GB' | 'MX' | null
   demo_claim_until?: number | null; demo_reserved_cost?: number | null; demo_cooldown?: number | null
   demo_phone_until?: number | null; demo_last_phone?: string | null
@@ -23,8 +24,8 @@ export async function getOrder(env: Env, id: string, ownerHash?: string, email?:
 export async function change(env: Env, order: Order, patch: Partial<Order>, actor: string, action: string, note = '') {
   const next = { ...order, ...patch }; const eventId = crypto.randomUUID(); const now = Date.now()
   await env.INTEREST_DB.batch([
-    env.INTEREST_DB.prepare('UPDATE orders SET status=?, payment_status=?, started_at=?, outcome=?, sms_phone=?, updated_at=?, version=version+1, last_event_id=? WHERE id=? AND version=?')
-      .bind(next.status, next.payment_status, next.started_at, next.outcome, next.sms_phone, now, eventId, order.id, order.version),
+    env.INTEREST_DB.prepare('UPDATE orders SET demo_digest=COALESCE(?,demo_digest), status=?, payment_status=?, started_at=?, outcome=?, sms_phone=?, updated_at=?, version=version+1, last_event_id=? WHERE id=? AND version=?')
+      .bind(patch.demo_digest ?? null, next.status, next.payment_status, next.started_at, next.outcome, next.sms_phone, now, eventId, order.id, order.version),
     env.INTEREST_DB.prepare('INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at) SELECT ?,id,?,?,?,?,?,version,? FROM orders WHERE id=? AND last_event_id=?')
       .bind(eventId, actor, action, order.status, next.status, note, now, order.id, eventId),
   ])

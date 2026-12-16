@@ -1,3 +1,4 @@
+import { CdkPayment } from './cdk-payment'
 import { AsyncButton, PaymentConfirmed, RequestNotice } from './payment-feedback'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, LoaderCircle, Phone, RotateCcw, Search, TriangleAlert, X } from 'lucide-react'
@@ -33,14 +34,14 @@ function useRefreshAtExpiry(seconds: number, onUpdated: CheckoutProps['onUpdated
 }
 
 function ClaimWindow({ deadline, onUpdated, pendingAction, action }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  deadline?: number; action: (action: OrderAction) => void
+  deadline?: number; action: (action: OrderAction, cdk?: string) => void
 }) {
   const left = useClock()
   const seconds = deadline ? left(deadline) : Infinity
   useRefreshAtExpiry(seconds, onUpdated)
   if (!seconds) return <p role="status">领取已超时，正在确认退款状态…</p>
   return <>
-    <PaymentConfirmed>模拟付款成功</PaymentConfirmed>
+    <PaymentConfirmed>CDK 兑换成功</PaymentConfirmed>
     <div className="result-body">
       <div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div>
       <h3>{deadline ? <>首号预留剩余 <span role="timer">{format(seconds)}</span></> : '领取测试号码'}</h3>
@@ -51,7 +52,7 @@ function ClaimWindow({ deadline, onUpdated, pendingAction, action }: Pick<Checko
 }
 
 function NumberWindow({ demo, action, onUpdated, pendingAction }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  demo: DemoWindow; action: (action: OrderAction) => void
+  demo: DemoWindow; action: (action: OrderAction, cdk?: string) => void
 }) {
   const left = useClock()
   const orderSeconds = left(demo.expiresAt)
@@ -92,10 +93,8 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
     {error && <p role="alert" className="copy-error">{error}</p>}
     {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
       {order.status === 'pending' && <>
-        <div className="payment-method"><div className="alipay-mark">支</div><div><strong>本地模拟支付</strong><p>不会实际扣款或调用外部服务</p></div><Check size={17} /></div>
-        <p className="sms-description">模拟付款后预留首号 5 分钟，超时未领取将登记模拟退款。</p>
-        <div className="total-row"><span>本次合计</span><strong>¥{order.price.toFixed(2)}</strong></div><AsyncButton className="primary-action" loading={pendingAction === 'pay'} pendingLabel="正在确认模拟付款" onClick={() => action('pay')}>确认模拟付款 <ArrowRight /></AsyncButton>
-          <button type="button" className="text-button quiet centered" onClick={() => action('pay-failed')}>模拟付款失败</button><button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
+        <CdkPayment key={order.id} order={order} busy={busy} onRedeem={cdk => onAction(order.id, 'pay', cdk)} />
+          <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
       </>}
       {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsDemo && <NumberWindow key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
@@ -109,7 +108,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
       {order.status === 'failed' && <div className="result-body"><div className="result-icon warning"><TriangleAlert size={30} /></div><h3>暂未收到验证码</h3><p>当前测试场景为短信等待超时。<br />可使用本次测试号码重新查询，无需重复付款。</p><AsyncButton className="primary-action" loading={pendingAction === 'retry'} pendingLabel="正在恢复查询" onClick={() => action('retry')}><RotateCcw size={16} />返回查询</AsyncButton></div>}
       {order.status === 'cancelled' && <div className="result-body"><div className="result-icon"><X size={30} /></div><h3>订单已关闭</h3><p>没有产生实际扣款。</p><Button variant="outline" className="primary-action" onClick={() => onOpenChange(false)}>返回商品详情</Button></div>}
     </fieldset>}
-      <div className="checkout-action-feedback">{busy && <RequestNotice key={pendingAction} label={pendingAction === 'pay' ? '正在确认模拟付款，请勿重复提交。' : pendingAction === 'acquire-phone' ? '正在获取本次测试号码，完成后自动显示。' : '正在保存操作，完成后自动继续。'} />}</div>
+      <div className="checkout-action-feedback">{busy && <RequestNotice key={pendingAction} label={pendingAction === 'pay' ? '正在兑换 CDK，请勿重复提交。' : pendingAction === 'acquire-phone' ? '正在获取本次测试号码，完成后自动显示。' : '正在保存操作，完成后自动继续。'} />}</div>
       <span className="sr-only" role="status">{orderLabel(order)}</span>
     </div>
 }

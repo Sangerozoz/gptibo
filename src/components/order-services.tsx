@@ -93,8 +93,8 @@ export function PurchaseEmail({ couponAvailable = false, shopSlug, purchasePlan,
     {paymentMethods !== undefined && method && <dl className="purchase-fee-summary" aria-live="polite"><div><dt>商品金额</dt><dd>¥{payablePrice.toFixed(2)}</dd></div><div><dt>平台手续费（{feeBps / 100}%）</dt><dd>¥{(feeCents / 100).toFixed(2)}</dd></div><div><dt>实付金额</dt><dd>¥{((Math.round(payablePrice * 100) + feeCents) / 100).toFixed(2)}</dd></div></dl>}
     <OrderVerification key={verificationRevision} onChange={setVerification} />
     {(checkError || error) && <p className="purchase-submit-error" role="alert">{checkError || error}</p>}
-    <AsyncButton className="primary-action" type="submit" loading={busy || checking} pendingLabel={checking ? "正在验证账号" : "正在创建订单"} disabled={Boolean(problem) || methodMissing || (!!plan && !normalized) || ((!plan || verified) && !verification.ready)}>{plan ? verified ? "确认账号，继续付款" : "验证账号" : "继续付款"} <ArrowRight size={16} /></AsyncButton>
-    <div className="checkout-action-feedback">{busy && <RequestNotice label="正在保存订单，完成后自动进入付款。" slowLabel="订单仍在确认中，请勿重复下单。" />}</div>
+    <AsyncButton className="primary-action" type="submit" loading={busy || checking} pendingLabel={checking ? "正在验证账号" : "正在创建订单"} disabled={Boolean(problem) || methodMissing || (!!plan && !normalized) || ((!plan || verified) && !verification.ready)}>{plan ? verified ? "确认账号，继续结算" : "验证账号" : "继续结算"} <ArrowRight size={16} /></AsyncButton>
+    <div className="checkout-action-feedback">{busy && <RequestNotice label="正在保存订单，完成后自动进入结算。" slowLabel="订单仍在确认中，请勿重复下单。" />}</div>
   </form>
 }
 

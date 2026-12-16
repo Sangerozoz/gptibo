@@ -5,11 +5,10 @@ import { BrandMark } from './brand'
 import { Button } from './ui/button'
 import { PurchaseWorkspace } from './purchase-workspace'
 import { PurchaseFlow } from './purchase-flow'
-import { PaymentCard } from './payment-card'
+import { CdkPayment } from './cdk-payment'
 import { PaymentConfirmed, RequestNotice } from './payment-feedback'
 import { LiveSessionForm, LiveRechargeProcessing, LiveRechargeSuccess } from './live-recharge-content'
 import { guideSession } from './recharge-guide-session'
-import { toString as qrToString } from 'qrcode'
 import type { ServerOrder } from '@/lib/use-store'
 import { PRODUCTS, productPlans } from '@/lib/products'
 import type { CatalogPlan } from '@/lib/api'
@@ -26,15 +25,6 @@ const noop = () => {}
 export function RechargeSitePreview() {
   const [scene, setScene] = useState<{ offers: CatalogPlan[]; phase: number; dark: boolean; reduced: boolean; view: 'package' | 'payment' | 'session' | 'result'; running: boolean }>({ offers: [], phase: 0, dark: false, reduced: false, view: 'package', running: false })
   const [cursor, setCursor] = useState({ x: 0, y: 0 })
-  const [qrImage, setQrImage] = useState<string | null>(null)
-  useEffect(() => {
-    let active = true
-    // This code contains plain walkthrough text, never a payment destination.
-    void qrToString('RECHARGE-RECHARGE-GUIDE', { type: 'svg', width: 156, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#171719', light: '#ffffff' } }).then(svg => {
-      if (active) setQrImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)
-    })
-    return () => { active = false }
-  }, [])
   useEffect(() => {
     const sceneOrigin = window.parent.location.origin
     const receive = (event: MessageEvent) => {
@@ -101,13 +91,13 @@ export function RechargeSitePreview() {
   return <>
     <header className="site-header"><div className="header-inner"><button className="brand" aria-label="硅基生物 首页"><BrandMark /><span>硅基生物</span></button><nav aria-label="主导航"><button className="nav-link selected">全部商品</button><button className="nav-link">我的订单</button><button className="nav-link help-nav">帮助中心</button></nav><div className="header-actions"><Button variant="ghost" size="icon" className="theme-button">{scene.dark ? <Sun size={18} /> : <Moon size={18} />}</Button><span className="header-divider" /><Button variant="ghost" className="support-button"><LifeBuoy /><span>联系支持</span></Button></div></div></header>
     <main><section className="detail-intro page-width"><nav className="product-breadcrumb"><a href="/">全部商品</a><ChevronRight size={13} /><span>ChatGPT</span></nav><h1>ChatGPT</h1><p>{product.tagline}</p></section>
-      <PurchaseWorkspace product={product} plans={plans} plan={plan} selected={selected} store={{ ready: true, busy: false, checkoutEnabled: true }} setSelected={noop} beginPurchase={noop} help={noop} onGuide={noop} />
+      <PurchaseWorkspace product={product} plans={plans} plan={plan} selected={selected} store={{ ready: true, busy: false, checkoutEnabled: true, testingEnabled: true }} setSelected={noop} beginPurchase={noop} help={noop} onGuide={noop} />
     </main>
-    <PurchaseFlow emailMode={emailMode} draft={{ plan: 'plus', price: plans[0].price }} initialEmail="you@example.com" onSubmitEmail={async () => {}} order={!emailMode ? order : undefined} open={scene.view !== 'package' || scene.phase === 4} onOpenChange={noop} onAction={noop} onOrders={noop} testingEnabled={false}>
+    <PurchaseFlow emailMode={emailMode} draft={{ plan: 'plus', price: plans[0].price }} initialEmail="you@example.com" onSubmitEmail={async () => {}} order={!emailMode ? order : undefined} open={scene.view !== 'package' || scene.phase === 4} onOpenChange={noop} onAction={noop} onOrders={noop} testingEnabled>
       {refreshTarget => <div className="checkout-body live-checkout" aria-busy={submitting}>
-        {connecting ? <><PaymentConfirmed>付款已确认，请连接要充值的账号。</PaymentConfirmed><LiveSessionForm session={session} confirmed={confirmed} touched={false} busy={submitting ? 'submit' : ''} onSessionChange={noop} onConfirmChange={noop} onTouch={noop} onSubmit={noop} /></>
+        {connecting ? <><PaymentConfirmed>CDK 已兑换，请连接要充值的账号。</PaymentConfirmed><LiveSessionForm session={session} confirmed={confirmed} touched={false} busy={submitting ? 'submit' : ''} onSessionChange={noop} onConfirmChange={noop} onTouch={noop} onSubmit={noop} /></>
           : result ? success ? <LiveRechargeSuccess accountEmailMasked={order.fulfillment!.accountEmailMasked} finishedAt={order.fulfillment!.finishedAt} onOrders={noop} /> : <LiveRechargeProcessing />
-          : <div className="live-payment rg-payment-body" data-phase={scene.phase} data-reduced={scene.reduced}><PaymentCard qr="#" image={qrImage} remaining={14 * 60 + 58} price={plans[0].price} quantity={product.quantity} /><div className="rg-payment-status">{scene.phase === 2 && <RequestNotice label="正在核对付款结果，完成后自动继续。" />}</div></div>}
+          : <div className="live-payment rg-payment-body" data-phase={scene.phase} data-reduced={scene.reduced}><CdkPayment order={order} onRedeem={noop} busy={scene.phase === 2} /><div className="rg-payment-status">{scene.phase === 2 && <RequestNotice label="正在核对兑换码，完成后自动继续。" />}</div></div>}
         {!success && refreshTarget && createPortal(<Button variant="ghost" className="flow-refresh-action" disabled={submitting}><RefreshCw size={13} />刷新进度</Button>, refreshTarget)}
       </div>}
     </PurchaseFlow>

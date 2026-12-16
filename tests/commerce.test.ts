@@ -35,7 +35,15 @@ async function setup() {
       },
     },
   }
-  const request = (path: string, data?: unknown, cookie = '', origin = 'https://shop.example.invalid') => worker.fetch(new Request('https://shop.example.invalid' + path, { method: data === undefined ? 'GET' : 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: data === undefined ? undefined : JSON.stringify(data) }), env)
+  const request = async (path: string, data?: unknown, cookie = '', origin = 'https://shop.example.invalid') => {
+    // Existing checkout scenarios use a fresh fixture unless explicitly testing the code.
+    if (path.endsWith('/demo-actions') && data && typeof data === 'object' && 'action' in data && data.action === 'pay' && !('cdk' in data)) {
+      const cdk = crypto.randomUUID().toUpperCase()
+      db.prepare("INSERT INTO demo_codes SELECT ?,plan,COALESCE(demo_country,'') FROM orders WHERE id=?").run(await hash(cdk),path.split('/')[3])
+      data = { ...data, cdk }
+    }
+    return worker.fetch(new Request('https://shop.example.invalid' + path, { method: data === undefined ? 'GET' : 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: data === undefined ? undefined : JSON.stringify(data) }), env)
+  }
   const buyer = async () => (await request('/api/orders/client', {})).headers.get('Set-Cookie')!.split(';')[0]
   const login = async () => {
     const response = await request('/api/admin/login', { username: 'tester', code: await totpCode(credential), ...await seedAdminEmailCode(db, env) })
@@ -2033,4 +2041,20 @@ test('demo country price is validated, locked per order and bound to the request
   for(const [version,action] of ['pay','acquire-phone'].entries())
     assert.equal((await s.request('/api/orders/'+order.id+'/demo-actions',{action,version},s.buyer)).status,200)
   assert.match(String(s.db.prepare('SELECT sms_phone FROM orders WHERE id=?').get(order.id)!.sms_phone),/^\+52 DEMO/)
+})
+
+test('CDK is required, bound to a plan and consumed once under concurrent checkout', async t => {
+  const s = await demoFixture(t)
+  const first = await s.create(s.buyer)
+  const second = await s.create(s.buyer)
+  const redeem = (id: string, cdk?: string) => s.request('/api/orders/'+id+'/demo-actions',{action:'pay',version:0,cdk},s.buyer)
+  assert.equal((await redeem(first.id)).status,400)
+  assert.equal((await redeem(first.id,'wrong')).status,409)
+  s.db.prepare("INSERT INTO demo_codes(digest,plan) VALUES (?, 'plus')").run(await hash('TEST-PLUS'))
+  const sms = await s.create(s.buyer,'codex-sms-once',1000)
+  assert.equal((await redeem(sms.id,'TEST-PLUS')).status,409)
+  const pair = await Promise.all([redeem(first.id,' test-plus '),redeem(second.id,'TEST-PLUS')])
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,409])
+  assert.equal((await redeem(pair[0].ok ? second.id : first.id,'TEST-PLUS')).status,409)
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM orders WHERE demo_digest IS NOT NULL').get()!.n,1)
 })

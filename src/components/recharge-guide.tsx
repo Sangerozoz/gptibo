@@ -12,8 +12,8 @@ const steps = [
   { title: '登录 ChatGPT', short: '登录', description: '打开 chatgpt.com，登录你要充值的 ChatGPT 账号。', address: 'chatgpt.com/auth/login', duration: 6200 },
   { title: '复制完整 Session', short: '复制', description: '在已登录 ChatGPT 的同一个浏览器里，打开 chatgpt.com/api/auth/session，复制页面里的所有内容。', address: 'chatgpt.com/api/auth/session', duration: 6800 },
   { title: '选择套餐并下单', short: '下单', description: '返回本站，选择需要的套餐，填写下单邮箱并创建订单。', address: '本站 / 选择套餐', duration: 9000 },
-  { title: '完成支付宝付款', short: '付款', description: '在订单付款窗口核对套餐和金额，用手机支付宝扫一扫完成付款，付款确认后自动进入账号连接。', address: '本站 / 确认付款', duration: 8500 },
-  { title: '付款后粘贴 Session', short: '提交', description: '完成支付宝付款，在订单中粘贴刚才复制的完整 Session，核对识别出的账号，勾选授权后提交充值。', address: '本站 / 连接账号', duration: 8500 },
+  { title: '完成 CDK 兑换', short: '付款', description: '在订单付款窗口核对套餐和金额，输入对应套餐的 CDK，兑换成功后自动进入账号连接。', address: '本站 / CDK 兑换', duration: 8500 },
+  { title: '付款后粘贴 Session', short: '提交', description: '完成 CDK 兑换，在订单中粘贴刚才复制的完整 Session，核对识别出的账号，勾选授权后提交充值。', address: '本站 / 连接账号', duration: 8500 },
   { title: '等待充值到账', short: '到账', description: '提交后等待充值结果。可以在「我的订单」查看进度，完成后前往 ChatGPT 查看订阅。', address: '本站 / 充值结果', duration: 5600 },
 ] as const
 
@@ -121,7 +121,7 @@ export function RechargeGuide({ offers }: { offers: CatalogPlan[] }) {
       <Button className="rg-replay-button" variant="ghost" onClick={replay} aria-label={reduced ? '回到第一步' : '重播'}><RotateCcw size={14} /><span>{reduced ? '回到开始' : '重播'}</span></Button>
     </div></header>
     <div className="rg-layout">
-      <ol className="rg-step-list" aria-label="充值步骤">{steps.map((item, index) => <li key={item.title}><button onClick={() => select(index)} aria-current={step === index ? 'step' : undefined} className={step === index ? 'rg-active' : ''}><span className="rg-step-number">{index < step ? <Check size={15} /> : `0${index + 1}`}</span><span className="rg-step-label"><strong>{item.title}</strong><small>{index === 1 ? '使用同一个浏览器' : index === 3 ? '扫码付款，自动确认' : index === 4 ? '先付款，再提交' : `第 ${index + 1} 步`}</small></span><span className="rg-step-short">{item.short}</span><ChevronRight size={14} className="rg-step-chevron" /></button></li>)}</ol>
+      <ol className="rg-step-list" aria-label="充值步骤">{steps.map((item, index) => <li key={item.title}><button onClick={() => select(index)} aria-current={step === index ? 'step' : undefined} className={step === index ? 'rg-active' : ''}><span className="rg-step-number">{index < step ? <Check size={15} /> : `0${index + 1}`}</span><span className="rg-step-label"><strong>{item.title}</strong><small>{index === 1 ? '使用同一个浏览器' : index === 3 ? '输入兑换码，确认兑换' : index === 4 ? '先付款，再提交' : `第 ${index + 1} 步`}</small></span><span className="rg-step-short">{item.short}</span><ChevronRight size={14} className="rg-step-chevron" /></button></li>)}</ol>
       <div className="rg-player">
         <div className="rg-browser"><div className="rg-browser-bar"><div className="rg-window-dots"><i /><i /><i /></div><div className="rg-address"><LockKeyhole size={11} /><span key={step}>{steps[step].address}</span></div></div>
           <div className="rg-scene-viewport" data-step={step} style={{ height: sceneHeight }}>

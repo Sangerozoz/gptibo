@@ -92,10 +92,10 @@ export function useStore(page: string) {
     if (result) retryCreate.current = undefined
     return result
   }
-  const action = async (id: string, action: OrderAction) => {
+  const action = async (id: string, action: OrderAction, cdk?: string) => {
     const order = orders.find(item => item.id === id)
     if (!order) return
-    return mutate(() => api(`/api/orders/${id}/demo-actions`, { action, version: order.version }), { id, action })
+    return mutate(() => api(`/api/orders/${id}/demo-actions`, { action, cdk, version: order.version }), { id, action })
   }
   const acceptOrder = (order: ServerOrder) => {
     generation.current++
