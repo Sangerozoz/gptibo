@@ -5,7 +5,8 @@ import { api, errorMessage, RequestError } from '@/lib/api'
 
 const endpoint = '/api/admin/direct-store/sms-demo'
 const fields = [
-  ['minutes', '号码有效期（分钟）', 1, 60],
+  ['phoneMinutes', '单个号码有效期（分钟）', 1, 60],
+  ['minutes', '整笔订单有效期（分钟）', 1, 60],
   ['swaps', '每单免费换号次数', 0, 5],
   ['cooldown', '换号冷却（秒）', 0, 600],
   ['hourly', '每用户每小时下单、取号各限（次）', 1, 100],
@@ -60,7 +61,7 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
       {data?.paused && <strong role="alert">预算不足，已暂停取号</strong>}
     </summary>
     {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={() => setNotice('')}>
-      <p>首次取号开始计时，换号不延长有效期。超时回收号码并登记退款。仅使用模拟数据，不会扣款。</p>
+      <p>首次取号开始计时。换号只重置单号计时，最晚在整单到期时结束。单号到期自动回收，有次数可手动换号。整单到期或无可用换号机会时登记退款。仅使用模拟数据，不会扣款。</p>
       <div className="direct-admin-fields">
         {fields.map(([key, label, min, max]) => <label key={key}>{label}
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />

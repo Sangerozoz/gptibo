@@ -17,7 +17,11 @@ function NumberWindow({ demo, action, onUpdated, pendingAction }: Pick<CheckoutP
     const timer = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(timer)
   }, [])
-  const seconds = Math.max(0, Math.ceil((demo.expiresAt - now) / 1000))
+  const left = (deadline: number) => Math.max(0, Math.ceil((deadline - now) / 1000))
+  const format = (seconds: number) => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
+  const orderSeconds = left(demo.expiresAt)
+  const phoneSeconds = demo.phoneExpiresAt ? left(demo.phoneExpiresAt) : null
+  const seconds = Math.min(orderSeconds, phoneSeconds ?? Infinity)
   const cooldown = Math.max(0, Math.ceil((demo.nextSwapAt - now) / 1000))
   const refresh = useRef(onUpdated)
   useEffect(() => { refresh.current = onUpdated }, [onUpdated])
@@ -27,17 +31,17 @@ function NumberWindow({ demo, action, onUpdated, pendingAction }: Pick<CheckoutP
     const retry = window.setInterval(() => refresh.current?.(), 5000)
     return () => { window.clearTimeout(first); window.clearInterval(retry) }
   }, [seconds])
-  if (!seconds) return <p role="status">号码已到期，正在确认回收和退款状态…</p>
+  if (!seconds) return <p role="status">正在确认到期状态…</p>
   return <>
     <div className="sms-demo-clock">
-      <span>剩余时间</span>
-      <strong role="timer">{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</strong>
-      <span>剩余换号 {demo.remaining} 次</span>
+      <div>单号剩余<strong role="timer" aria-label="单号剩余">{phoneSeconds === null ? '已回收' : format(phoneSeconds)}</strong></div>
+      <div>整单剩余<strong role="timer" aria-label="整单剩余">{format(orderSeconds)}</strong></div>
+      <div>剩余换号<strong>{demo.remaining} 次</strong></div>
     </div>
-    <p className="sms-query-description">更换后旧号码立即收回，倒计时不重置。收到验证码即完成订单，超时未收到将回收号码并进入模拟退款流程。</p>
-    <AsyncButton className="primary-action" loading={pendingAction === 'receive-demo'} pendingLabel="正在确认模拟结果" onClick={() => action('receive-demo')}><Check size={16} />模拟收到验证码</AsyncButton>
+    <p className="sms-query-description">{phoneSeconds === null ? '旧号码已到期回收，请在整单到期前手动换号。' : demo.remaining ? '换号仅重置单号计时，不延长整单时间。单号到期自动回收，不自动换号。' : '这是最后一个号码。'}到期后无法继续换号时，系统会登记模拟退款。</p>
+    {phoneSeconds !== null && <AsyncButton className="primary-action" loading={pendingAction === 'receive-demo'} pendingLabel="正在确认模拟结果" onClick={() => action('receive-demo')}><Check size={16} />模拟收到验证码</AsyncButton>}
     <AsyncButton variant="outline" className="primary-action sms-result-action" loading={pendingAction === 'replace-demo'} pendingLabel="正在更换号码" disabled={!demo.remaining || cooldown > 0} onClick={() => action('replace-demo')}>
-      <RotateCcw size={16} />{!demo.remaining ? '换号次数已用完' : cooldown ? '更换号码（' + cooldown + ' 秒后）' : '更换号码'}
+      <RotateCcw size={16} />{!demo.remaining ? '换号次数已用完' : cooldown ? '更换号码（' + cooldown + ' 秒后）' : phoneSeconds === null ? '领取新号码' : '更换号码'}
     </AsyncButton>
   </>
 }
@@ -63,12 +67,12 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
         <div className="total-row"><span>本次合计</span><strong>¥{order.price.toFixed(2)}</strong></div><AsyncButton className="primary-action" loading={pendingAction === 'pay'} pendingLabel="正在确认模拟付款" onClick={() => action('pay')}>确认模拟付款 <ArrowRight /></AsyncButton>
           <button type="button" className="text-button quiet centered" onClick={() => action('pay-failed')}>模拟付款失败</button><button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
       </>}
-      {order.status === 'session' && !order.smsPhone && <>
+      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <>
         <PaymentConfirmed>模拟付款成功，无需提交 Session。</PaymentConfirmed>
         <div className="result-body"><div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div><h3>先获取本次手机号</h3><p>首次取号开始计时，关闭页面后计时继续。<br />仅分配测试号码，不会发送真实短信。</p></div>
         <AsyncButton className="primary-action" loading={pendingAction === 'acquire-phone'} pendingLabel="正在获取测试手机号" onClick={() => action('acquire-phone')}>获取测试手机号 <ArrowRight /></AsyncButton>
       </>}
-      {order.status === 'session' && order.smsPhone && order.smsDemo && <NumberWindow demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
+      {order.status === 'session' && order.smsDemo && <NumberWindow key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsPhone && !order.smsDemo && <>
         <p className="sms-query-description">手机号已保留在这笔订单中。点击「查询结果」查看短信状态与验证码。</p>
         <details className="sms-demo-options" open={optionsOpen} onToggle={event => setOptionsOpen(event.currentTarget.open)}><summary>测试场景</summary><label htmlFor="sms-outcome">接收结果</label><select id="sms-outcome" value={outcome} onChange={event => setOutcome(event.target.value)}><option value="success">收到验证码</option><option value="failed">接码超时</option></select></details>

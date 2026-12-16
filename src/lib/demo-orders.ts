@@ -27,7 +27,7 @@ export function orderLabel(order: DemoOrder & { smsDemo?: { expired: boolean }; 
   if (refundLabel) return refundLabel
   if (order.smsDemo?.expired) return order.refundHold ? '已超时 · 待退款' : '号码已回收'
   if (order.refundHold) return '售后处理中'
-  if (order.smsDemo && order.status === 'session' && !order.redemptionBlocked) return '等待验证码'
+  if (order.smsDemo && order.status === 'session' && !order.redemptionBlocked) return order.smsPhone ? '等待验证码' : '号码已回收 · 可换号'
   if (order.redemptionBlocked && order.status !== 'success') return '已禁止兑换'
   if (['session', 'processing'].includes(order.status) && order.fulfillment?.rechargeStatus === 'unknown') return '提交待确认'
   if (order.status === 'cancelled' && order.fulfillment?.paymentExpired) return '已过期'

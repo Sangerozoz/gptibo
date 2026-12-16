@@ -3,6 +3,7 @@ import { ApiError, type Env } from './platform.ts'
 
 export type Status = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type Order = {
+  demo_phone_until?: number | null; demo_last_phone?: string | null
   demo_until?: number | null; demo_next?: number | null; demo_left?: number | null; last_event_id?: string
   purchase_note?: string
   is_test: number
@@ -30,7 +31,7 @@ export async function change(env: Env, order: Order, patch: Partial<Order>, acto
   return getOrder(env, order.id)
 }
 export async function settle(env: Env, o: Order) {
-  if (o.mode === 'demo' && o.status === 'session' && o.demo_until && o.demo_until <= Date.now()) return demoTransition(env,o,'demo-expire')
+  if (o.mode === 'demo' && o.status === 'session' && o.demo_until && Math.min(o.demo_until,o.demo_phone_until ?? Infinity) <= Date.now()) return demoTransition(env,o,'demo-expire')
   if (o.redemption_blocked || o.refund_hold || o.refunded_cents >= o.price_cents || o.mode !== 'demo' || o.payment_status !== 'simulated' || o.status !== 'processing' || !o.started_at || Date.now() - o.started_at < 4500) return o
   try { return await change(env, o, { status: o.outcome === 'failed' ? 'failed' : 'success' }, 'system', 'demo-settle', '历史测试记录已结束，无支付或履约') }
   catch (e) { if (e instanceof ApiError && e.status === 409) return getOrder(env, o.id); throw e }

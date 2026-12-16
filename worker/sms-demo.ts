@@ -4,11 +4,11 @@ import type { Order } from './order-state.ts'
 
 const hour = 3600000
 const dayStart = (now: number) => Math.floor((now + 8 * hour) / (24 * hour)) * 24 * hour - 8 * hour
-type Rules = { minutes: number; swaps: number; cooldown: number; hourly: number; budget: number; cost: number; version: number }
+type Rules = { phoneMinutes: number; minutes: number; swaps: number; cooldown: number; hourly: number; budget: number; cost: number; version: number }
 const spent = "(SELECT COALESCE(SUM(amount),0) FROM sms_demo_ledger WHERE kind='issue' AND ts>=?)"
 const budgetAvailable = spent + ' + cost <= budget'
-const fields = ['minutes','swaps','cooldown','hourly','budget','cost','version'] as const
-const limits = [[1,60],[0,5],[0,600],[1,100],[0,100000],[1,1000],[0,Number.MAX_SAFE_INTEGER]]
+const fields = ['minutes','phoneMinutes','swaps','cooldown','hourly','budget','cost','version'] as const
+const limits = [[1,60],[1,60],[0,5],[0,600],[1,100],[0,100000],[1,1000],[0,Number.MAX_SAFE_INTEGER]]
 export async function demoSettings(request: Request, env: Env) {
   if (env.ORDER_TESTING_ENABLED !== 'true') throw new ApiError('未启用本地模拟。',404)
   const db = env.INTEREST_DB
@@ -19,9 +19,10 @@ export async function demoSettings(request: Request, env: Env) {
       if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < limits[i][0] || v > limits[i][1]) throw new ApiError('模拟规则参数超出范围。')
       return v
     })
+    if (values[1] > values[0]) throw new ApiError('单个号码有效期不能超过整笔订单有效期。')
     const event = crypto.randomUUID()
     await db.batch([
-      db.prepare('UPDATE sms_demo_rules SET change_id=?,minutes=?,swaps=?,cooldown=?,hourly=?,budget=?,cost=?,version=version+1 WHERE id=1 AND version=?').bind(event,...values),
+      db.prepare('UPDATE sms_demo_rules SET change_id=?,minutes=?,phone_minutes=?,swaps=?,cooldown=?,hourly=?,budget=?,cost=?,version=version+1 WHERE id=1 AND version=?').bind(event,...values),
       db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-demo-settings','codex-sms',?,? FROM sms_demo_rules WHERE change_id=?")
         .bind(event, '更新本地模拟规则 '+JSON.stringify(values),Date.now(),event),
     ])
@@ -29,7 +30,7 @@ export async function demoSettings(request: Request, env: Env) {
   } else if (request.method !== 'GET') throw new ApiError('请求方式不支持。',405)
   await sweepDemo(env)
   const start = dayStart(Date.now())
-  const rules = await db.prepare(`SELECT minutes,swaps,cooldown,hourly,budget,cost,version, ${spent} spent,
+  const rules = await db.prepare(`SELECT minutes,phone_minutes AS phoneMinutes,swaps,cooldown,hourly,budget,cost,version, ${spent} spent,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='return') AS returns,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='blocked' AND ts>=?) AS blocked,
     (SELECT count(*) FROM refund_cases WHERE request_key LIKE 'demo-expiry-%' AND status IN ('pending','approved')) AS refunds
@@ -48,34 +49,43 @@ export async function blocked(env: Env, message: string): Promise<never> {
 
 export function demoView(o:Order) {
   if (!o.demo_until) return undefined
-  return {expiresAt:o.demo_until, nextSwapAt:o.demo_next, remaining:o.demo_left, expired:o.status==='failed', serverNow:Date.now()}
+  return {expiresAt:o.demo_until, phoneExpiresAt:o.sms_phone ? o.demo_phone_until ?? o.demo_until : null, nextSwapAt:o.demo_next, remaining:o.demo_left, expired:o.status==='failed', serverNow:Date.now()}
 }
 const reason = '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
 export async function demoTransition(env:Env, o:Order, action:string):Promise<Order> {
   const db = env.INTEREST_DB
   const now = Date.now()
   const expiry = action === 'demo-expire'
+  const numberDue = !!o.demo_phone_until && o.demo_phone_until <= now
+  const orderDue = !!o.demo_until && o.demo_until <= now
+  const releaseOnly = expiry && !orderDue && numberDue && !!o.demo_left && (o.demo_next ?? 0) < (o.demo_until ?? 0)
   const receive = action === 'receive-demo'
   const swap = action === 'replace-demo'
   const acquire = action === 'acquire-phone'
   if (o.mode !== 'demo' || o.plan !== 'codex-sms-once' || o.payment_status !== 'simulated' || o.status !== 'session' ||
-      (acquire ? !!o.sms_phone || !!o.demo_until : !o.sms_phone || !o.demo_until) ||
+      (acquire ? !!o.sms_phone || !!o.demo_until : !o.demo_until || (receive && !o.sms_phone)) ||
       (!expiry && !receive && !swap && !acquire)) throw new ApiError('当前订单不能执行此操作。',409)
-  if (!expiry && o.demo_until && now >= o.demo_until) return demoTransition(env,o,'demo-expire')
+  if (expiry && !orderDue && !numberDue) return o
+  if (!expiry && (orderDue || numberDue)) return demoTransition(env,o,'demo-expire')
   if (swap && !o.demo_left) return blocked(env,'本单换号次数已用完。')
   if (swap && now < (o.demo_next ?? 0)) return blocked(env,'换号冷却中，请稍后重试。')
   const event = crypto.randomUUID()
   const caseId = crypto.randomUUID()
   const base = " WHERE id=? AND version=? AND status='session' AND mode='demo' AND payment_status='simulated'"
   const active = base + ' AND refund_hold=0 AND redemption_blocked=0 AND refunded_cents<price_cents'
+  const suffix = Number((o.demo_last_phone ?? o.sms_phone ?? '46').slice(-2))
+  const fixture = '+1 202-555-01' + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
-    ? db.prepare(`UPDATE orders SET status='failed',sms_phone=NULL,version=version+1,updated_at=?,last_event_id=?
-       ${base} AND demo_until<=?`).bind(now,event,o.id,o.version,now)
+    ? db.prepare(`UPDATE orders SET status=?,sms_phone=NULL,demo_phone_until=NULL,version=version+1,updated_at=?,last_event_id=?
+       ${base} AND (demo_until<=? OR demo_phone_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,now,now)
     : receive
     ? db.prepare(`UPDATE orders SET status='success',version=version+1,updated_at=?,last_event_id=?
-       ${active} AND demo_until>?`).bind(now,event,o.id,o.version,now)
+       ${active} AND demo_until>? AND demo_phone_until>?`).bind(now,event,o.id,o.version,now,now)
     : db.prepare(`UPDATE orders SET
-        sms_phone=printf('+1 202-555-01%02d', (COALESCE(CAST(substr(sms_phone,-2) AS INTEGER),46)+1)%100),
+        sms_phone=?,demo_last_phone=?,
+        demo_phone_minutes=COALESCE(demo_phone_minutes,(SELECT phone_minutes FROM sms_demo_rules)),
+        demo_phone_until=MIN(COALESCE(demo_until,?+60000*(SELECT minutes FROM sms_demo_rules)),
+                             ?+60000*COALESCE(demo_phone_minutes,(SELECT phone_minutes FROM sms_demo_rules))),
         demo_until=COALESCE(demo_until,?+60000*(SELECT minutes FROM sms_demo_rules)),
         demo_next=?+1000*COALESCE(demo_cooldown,(SELECT cooldown FROM sms_demo_rules)),
         demo_cooldown=COALESCE(demo_cooldown,(SELECT cooldown FROM sms_demo_rules)),
@@ -85,16 +95,16 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
         AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${budgetAvailable} AND
           (SELECT count(*) FROM sms_demo_ledger l JOIN orders x ON l.order_id=x.id
            WHERE l.kind='issue' AND l.ts>=? AND (x.owner_hash=? OR x.customer_email=?)) < hourly)`)
-      .bind(now,now,now,event,o.id,o.version,now,now,dayStart(now),now-hour,o.owner_hash,o.customer_email)
+      .bind(fixture,fixture,now,now,now,now,now,event,o.id,o.version,now,now,dayStart(now),now-hour,o.owner_hash,o.customer_email)
   const statements = [write,db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
     SELECT ?,id,?,?,'session',status,?,version,? FROM orders WHERE id=? AND last_event_id=?`)
-    .bind(event,expiry?'system':'customer',action,expiry?reason:receive?'模拟收码完成':swap?'回收旧测试号码并换号':'领取测试号码',now,o.id,event)]
-  if (swap || expiry) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
+    .bind(event,expiry?'system':'customer',releaseOnly?'demo-release':action,releaseOnly?'单号到期，回收测试号码':expiry?reason:receive?'模拟收码完成':swap?'更换测试号码':'领取测试号码',now,o.id,event)]
+  if (o.sms_phone && (swap || expiry)) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'return',(SELECT amount FROM sms_demo_ledger WHERE order_id=? AND kind='issue' ORDER BY rowid DESC LIMIT 1),?
     FROM orders WHERE id=? AND last_event_id=?`).bind(crypto.randomUUID(),o.id,now,o.id,event))
   if (swap || acquire) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'issue',(SELECT cost FROM sms_demo_rules),? FROM orders WHERE id=? AND last_event_id=?`).bind(event,now,o.id,event))
-  if (expiry) statements.push(
+  if (expiry && !releaseOnly) statements.push(
     db.prepare(`INSERT INTO refund_cases(id,order_id,request_key,reason,requested_cents,created_at,updated_at,last_event_id)
       SELECT ?,id,?,?,price_cents-refunded_cents,?,?,? FROM orders WHERE id=? AND last_event_id=? AND refund_hold=0
       AND refunded_cents<price_cents ON CONFLICT DO NOTHING`).bind(caseId,'demo-expiry-'+o.id,reason,now,now,event,o.id,event),
@@ -111,6 +121,6 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
 }
 export async function sweepDemo(env:Env) {
   if (env.ORDER_TESTING_ENABLED !== 'true') return
-  const due = await env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND plan='codex-sms-once' AND status='session' AND payment_status='simulated' AND demo_until<=? ORDER BY demo_until LIMIT 30").bind(Date.now()).all<Order>()
+  const due = await env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND plan='codex-sms-once' AND status='session' AND payment_status='simulated' AND (demo_until<=? OR demo_phone_until<=?) ORDER BY demo_until LIMIT 30").bind(Date.now(),Date.now()).all<Order>()
   for (const o of due.results) await demoTransition(env,o,'demo-expire')
 }
