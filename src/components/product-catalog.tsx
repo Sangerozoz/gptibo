@@ -93,7 +93,7 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
         <ProductMark productId="codex-sms" /><span className="store-code-preview">••• •••</span>
       </div>)}
       <div className="store-product-bottom">
-        <span className="store-starting-price">{smsOffer ? <>¥{formatCatalogPrice(smsOffer.price_cents / 100)}<small>{t(' / 次')}</small></> : <small>{t('价格加载中')}</small>}</span>
+        <span className="store-starting-price">{smsOffer ? <>¥{formatCatalogPrice((smsOffer.smsPrices ? Math.min(smsOffer.smsPrices.GB, smsOffer.smsPrices.MX) : smsOffer.price_cents) / 100)}<small>{t(smsOffer.smsPrices && smsOffer.smsPrices.GB !== smsOffer.smsPrices.MX ? ' 起' : ' / 次')}</small></> : <small>{t('价格加载中')}</small>}</span>
         <a className="store-action" href={storefrontHref('product/codex-sms')} onClick={e => navigate(e, 'product/codex-sms')}>{t(smsOffer?.enabled ? '查看商品' : '查看详情')}</a>
       </div>
     </article> },

@@ -1,4 +1,4 @@
-import { blocked, creationGuard, creationArgs, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
+import { blocked, creationGuard, creationArgs, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
 import { fivesimConfigured, fivesimProfile } from './fivesim/client.ts'
 import { isXGiftPlan, xUsername } from '../shared/xgift-products.ts'
@@ -46,7 +46,7 @@ const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Prom
   contacts.set(owner, settings)
   const [support, fulfillment] = await Promise.all([settings, rechargeSummary(env, o)])
   if (fulfillment) Object.assign(fulfillment, { syncError })
-  return { ...publicOrder(o), smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
+  return { ...publicOrder(o), smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
 }
 async function orderPartnerSource(env: Env, order: Order): Promise<OrderPartnerSource | null> {
   if (!order.partner_id) return null
@@ -105,13 +105,16 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const testing = env.ORDER_TESTING_ENABLED === 'true'
       const email = emailCheckoutEnabled(env), gmail = gmailCheckoutEnabled(env), delivery_supplier = delivery_supplierCheckoutEnabled(env)
       const mapped = live ? productMap(env) : {}
-      const [catalog, support, announcement] = await Promise.all([
+      const [catalog, support, announcement, smsPrices] = await Promise.all([
         partner ? partnerCatalog(env, partner) : plans(env).then(plans => ({ plans })),
         supportContactsSettings(env, partner?.id),
         partner ? publicAnnouncement(env, partner.id) : null,
+        testing && !live && !partner ? demoCountryPrices(env) : undefined,
       ])
       // Storefront prices are configured retail prices, independent of supplier latency.
-      const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan, enabled: plan.enabled && (
+      const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
+        ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
+        enabled: plan.enabled && (
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))
       return json({ ...catalog, ...(partner ? {} : await publicDirectStore(env)), supportContacts: support.contacts, announcement, plans: offers, mode: live ? 'live' : 'demo', checkoutEnabled: testing || live || email || xgiftCheckoutEnabled(env), testingEnabled: testing, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }, 200, { 'Server-Timing': `catalog;dur=${(performance.now() - started).toFixed(1)}` })
@@ -157,9 +160,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
       const email = emailValue(data.email)
       const partner = await resolvePartner(env, data.partner)
+      const country = data.smsCountry
+      if (country !== undefined && (country !== 'GB' && country !== 'MX' || data.plan !== 'codex-sms-once' || partner || env.ORDER_TESTING_ENABLED !== 'true')) {
+        throw new ApiError('仅支持英国和墨西哥的直营模拟套餐。')
+      }
       const existing = await env.INTEREST_DB.prepare('SELECT * FROM orders WHERE owner_hash=? AND idempotency_key=?').bind(ownerHash, data.key).first<Order>()
       if (existing) {
-        if (existing.customer_email !== email || existing.plan !== data.plan || existing.partner_id !== (partner?.id ?? null)) throw new ApiError('请求编号已被另一套餐或商店使用。', 409)
+        if ((existing.demo_country ?? undefined) !== country || existing.customer_email !== email || existing.plan !== data.plan || existing.partner_id !== (partner?.id ?? null)) throw new ApiError('请求编号已被另一套餐或商店使用。', 409)
         if (isXGiftPlan(existing.plan) && (await xgiftSummary(env, existing))?.username !== xUsername(data.username)) throw new ApiError('请求编号已绑定其他接收账号。', 409)
         return json({ order: await customerOrder(env, existing) })
       }
@@ -174,8 +181,11 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (!partner && !await isDirectProductListed(env, plan.product_id)) throw new ApiError('该商品已下架，请选择其他商品。', 409)
       const offer = partner ? await env.INTEREST_DB.prepare('SELECT * FROM partner_prices WHERE partner_id=? AND plan=?').bind(partner.id, plan.id).first<{ price_cents: number; cost_cents: number; version: number }>() : null
       if (partner && !offer) throw new ApiError('该代理尚未开通此套餐。', 409)
-      if (data.expectedPrice !== (offer?.price_cents ?? plan.price_cents)) throw new ApiError('套餐价格已更新，请刷新后重新确认。', 409)
-      const price = offer?.price_cents ?? plan.price_cents
+      const countryDemo = !live && !partner && plan.id === 'codex-sms-once'
+      if (countryDemo && !country) throw new ApiError('请选择英国或墨西哥。')
+      if (!countryDemo && country) throw new ApiError('该订单不支持模拟国家选择。')
+      const price = country ? (await demoCountryPrices(env))[country] : offer?.price_cents ?? plan.price_cents
+      if (data.expectedPrice !== price) throw new ApiError('套餐价格已更新，请刷新后重新确认。', 409)
       const snapshot = live && !emailDelivery && !isXGiftPlan(plan.id) ? await supplierSnapshot(env, plan.id, price, offer?.cost_cents) : null
       const delivery_supplier = isDeliverySupplierPlan(plan.id) ? await delivery_supplierSnapshot(env, plan.id, price, offer?.cost_cents, plan.delivery_instructions) : null
       const gmail = plan.id === 'gmail-account' ? await gmailSnapshot(env, price, offer?.cost_cents, plan.delivery_instructions) : null
@@ -187,8 +197,11 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       await env.INTEREST_DB.batch([
         partner && offer ? env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email,partner_id,partner_name,cost_cents) SELECT ?,?,?,c.id,c.name,pp.price_cents,'pending',?,?,?,?,p.id,p.name,pp.cost_cents FROM catalog_plans c JOIN partner_prices pp ON pp.plan=c.id JOIN partners p ON p.id=pp.partner_id WHERE c.id=? AND c.enabled=1 AND c.version=? AND pp.version=? AND p.id=? AND p.active=1 AND p.version=? AND c.partner_enabled=1 AND NOT EXISTS(SELECT 1 FROM partner_product_order po,json_each(po.hidden_product_ids) h WHERE po.partner_id=p.id AND h.value=c.product_id)" + guard + " ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
           .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version, offer.version, partner.id, partner.version,...guardArgs)
-        : env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,status,created_at,updated_at,last_event_id,customer_email) SELECT ?,?,?,id,name,price_cents,'pending',?,?,?,? FROM catalog_plans WHERE id=? AND enabled=1 AND version=? AND EXISTS(SELECT 1 FROM direct_products WHERE direct_products.id=catalog_plans.product_id AND listed=1)" + guard + " ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
-          .bind(id, ownerHash, data.key, now, now, eventId, email, plan.id, plan.version,...guardArgs),
+        : env.INTEREST_DB.prepare("INSERT INTO orders(id,owner_hash,idempotency_key,plan,plan_name,price_cents,demo_country,status,created_at,updated_at,last_event_id,customer_email) SELECT ?,?,?,id,name || ?,?,?, 'pending',?,?,?,? FROM catalog_plans WHERE id=? AND enabled=1 AND version=? AND EXISTS(SELECT 1 FROM direct_products WHERE direct_products.id=catalog_plans.product_id AND listed=1)" +
+          (country ? " AND (SELECT CASE ? WHEN 'GB' THEN gb_cents ELSE mx_cents END FROM sms_demo_rules WHERE id=1)=?" : "") +
+          guard + " ON CONFLICT(owner_hash,idempotency_key) DO NOTHING")
+          .bind(id, ownerHash, data.key, country === 'GB' ? ' · 英国' : country === 'MX' ? ' · 墨西哥' : '',
+            price, country ?? null, now, now, eventId, email, plan.id, plan.version,...(country ? [country,price] : []),...guardArgs),
         env.INTEREST_DB.prepare('UPDATE orders SET purchase_note=(SELECT purchase_note FROM catalog_plans WHERE id=orders.plan) WHERE id=?').bind(id),
         ...(live ? [env.INTEREST_DB.prepare("UPDATE orders SET mode='live' WHERE id=? AND payment_status='unpaid'").bind(id)] : []),
         ...(xgift ? [await xgiftSnapshotStatement(env, id, xgift)] : []),
@@ -198,8 +211,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         env.INTEREST_DB.prepare("INSERT INTO order_events(id,order_id,actor,action,to_status,note,order_version,created_at) SELECT ?,id,'customer','create','pending',?,0,? FROM orders WHERE id=? ON CONFLICT DO NOTHING").bind(eventId, live ? '创建订单，等待支付' : '创建测试订单', now, id),
       ])
       const created = await env.INTEREST_DB.prepare('SELECT * FROM orders WHERE owner_hash=? AND idempotency_key=?').bind(ownerHash, data.key).first<Order>()
+      if (!created && country && (await demoCountryPrices(env))[country] !== price) throw new ApiError('套餐价格已更新，请刷新后重新确认。',409)
       if (!created && guarded) return await blocked(env,'下单或取号额度、采购预算不足，请稍后重试。')
-      if (!created || created.customer_email !== email || created.plan !== plan.id || created.partner_id !== (partner?.id ?? null)) throw new ApiError('商品已更新，请刷新后重试。', 409)
+      if (!created || (created.demo_country ?? undefined) !== country || created.customer_email !== email || created.plan !== plan.id || created.partner_id !== (partner?.id ?? null)) throw new ApiError('商品已更新，请刷新后重试。', 409)
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)
     }

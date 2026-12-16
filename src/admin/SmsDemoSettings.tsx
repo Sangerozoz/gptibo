@@ -3,6 +3,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage, RequestError } from '@/lib/api'
 
+import { parsePlanPrice } from './product-plans'
+
+const countries = [['gbCents', '英国'], ['mxCents', '墨西哥']] as const
 const endpoint = '/api/admin/direct-store/sms-demo'
 const fields = [
   ['phoneMinutes', '单号有效期（分钟）', 1, 60],
@@ -16,6 +19,7 @@ const fields = [
 ] as const
 
 type Settings = Record<typeof fields[number][0], number> & {
+  gbCents: number; mxCents: number
   salesCents: number; grossProfitCents: number
   version: number; reserved: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
 }
@@ -88,8 +92,9 @@ function checkRules(r: Settings) {
   return { invalid: '', warnings }
 }
 
-export function SmsDemoSettings({ revision }: { revision: number }) {
+export function SmsDemoSettings({ revision, onPricing }: { revision: number; onPricing: (enabled: boolean) => void }) {
   const { data, setData, loading, error, setError, retry } = useSmsDemo(revision)
+  useEffect(() => { onPricing(Boolean(data || loading || error)) }, [data, loading, error, onPricing])
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState<Settings>()
@@ -100,11 +105,17 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
     if (!data || loading || saving || invalid) return
     const form = new FormData(event.currentTarget)
     const rules = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))]))
+    const gbCents = parsePlanPrice(String(form.get('gbCents')))
+    const mxCents = parsePlanPrice(String(form.get('mxCents')))
+    if (gbCents === null || mxCents === null) {
+      setError('售价需为 0.01–100000 元，最多两位小数。')
+      return
+    }
     setSaving(true)
     setNotice('')
     setError('')
     try {
-      setData(await api<Settings>(endpoint, { ...rules, version: data.version }))
+      setData(await api<Settings>(endpoint, { ...rules, gbCents, mxCents, version: data.version }))
       setNotice('已保存')
     } catch (e) { setError(errorMessage(e)) }
     finally { setSaving(false) }
@@ -113,6 +124,7 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
   if (!data && !error) return null
   return <section className="sms-demo-settings">
     {data && <form key={data.version} className="direct-admin-form" onSubmit={save} onChange={event => {
+      setError('')
       setNotice('')
       const form = new FormData(event.currentTarget)
       const next = { ...data }
@@ -120,13 +132,16 @@ export function SmsDemoSettings({ revision }: { revision: number }) {
       setDraft(next)
     }}>
       <div className="direct-product-plan-heading">
-        <h3>接码规则 <span className="admin-subtle">本地模拟</span></h3>
+        <h3>国家售价与接码规则 <span className="admin-subtle">本地模拟</span></h3>
         <div className="sms-demo-actions">
           {notice && <span role="status">{notice}</span>}
-          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存规则'}</Button>
+          <Button type="submit" disabled={loading || saving || !!invalid}>{saving ? '保存中…' : '保存设置'}</Button>
         </div>
       </div>
       <div className="direct-admin-fields">
+        {countries.map(([key, name]) => <label key={key}>{name}售价（元/次）
+          <Input name={key} type="text" inputMode="decimal" required defaultValue={(data[key] / 100).toFixed(2)} disabled={saving || loading} />
+        </label>)}
         {fields.map(([key, label, min, max]) => <label key={key}>{label}
           <Input name={key} type="number" required min={min} max={max} step={1} defaultValue={data[key]} disabled={saving || loading} />
         </label>)}

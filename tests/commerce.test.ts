@@ -44,7 +44,7 @@ async function setup() {
     return response.headers.get('Set-Cookie')!.split(';')[0]
   }
   const create = async (cookie: string, plan = 'plus', expectedPrice = 13900, key = crypto.randomUUID()) => {
-    const response = await request('/api/orders', { email: 'buyer@example.test', plan, expectedPrice, key }, cookie)
+    const response = await request('/api/orders', { email: 'buyer@example.test', plan, smsCountry: plan === 'codex-sms-once' ? 'GB' : undefined, expectedPrice, key }, cookie)
     assert.equal(response.status, 201, await response.clone().text())
     return (await response.json()).order
   }
@@ -1882,7 +1882,7 @@ test('admin-only settings, shared daily budget and per-user hourly caps',async t
   assert.equal((await save({budget:5})).status,409)
   const orders=[await s.create(s.buyer,'codex-sms-once',1000),await s.create(s.buyer,'codex-sms-once',1000)]
   const act=(id:string,action:string,version:number)=>s.request('/api/orders/'+id+'/demo-actions',{action,version},s.buyer)
-  const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
+  const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',smsCountry:'GB',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
   assert.equal((await create()).status,429)
   const pair=await Promise.all(orders.map(o=>act(o.id,'pay',0)))
   assert.deepEqual(pair.map(r=>r.status).sort(),[200,429])
@@ -1983,7 +1983,7 @@ test('first claim reserves both budget and hourly quota against swaps and new or
   const read=async()=> (await (await s.request('/api/orders/'+first.id,undefined,s.buyer)).json()).order
   assert.equal((await read()).smsDemo.remaining,0)
   assert.equal((await first.act('replace-demo',2)).status,429)
-  const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
+  const create=()=>s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',smsCountry:'GB',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
   assert.equal((await create()).status,429)
   assert.ok((await save({budget:2,issueHourly:6})).ok)
   assert.equal((await first.act('replace-demo',2)).status,429)
@@ -2009,4 +2009,28 @@ test('unclaimed payment expires at five minutes, releases quota and files one re
   assert.deepEqual([stats.spent,stats.returns,stats.reserved,stats.refunds],[0,0,0,1])
   assert.equal((await act('acquire-phone',expired.version)).status,409)
   assert.equal(s.db.prepare('SELECT count(*) n FROM refund_cases WHERE order_id=?').get(id)!.n,1)
+})
+
+test('demo country price is validated, locked per order and bound to the request key',async t=>{
+  const s=await demoFixture(t)
+  const save=async(gbCents:number,mxCents:number)=>s.request(rulesEndpoint,{...await s.rules(),gbCents,mxCents},s.admin)
+  assert.equal((await save(0,910)).ok,false)
+  assert.equal((await save(725,910)).status,200)
+  const catalog=await (await s.request('/api/catalog')).json()
+  assert.deepEqual(catalog.plans.find((p:{id:string})=>p.id==='codex-sms-once').smsPrices,{GB:725,MX:910})
+  const key=crypto.randomUUID()
+  const buy=(smsCountry:string|undefined,expectedPrice:number,k=key)=>s.request('/api/orders',{plan:'codex-sms-once',email:'buyer@example.test',smsCountry,expectedPrice,key:k},s.buyer)
+  for(const invalid of [undefined,'US']) assert.equal((await buy(invalid,725)).status,400)
+  assert.equal((await buy('MX',725)).status,409)
+  assert.equal((await buy('MX',910)).status,201)
+  assert.equal((await buy('GB',725)).status,409)
+  assert.equal((await buy('GB',725,crypto.randomUUID())).status,201)
+  assert.equal((await save(725,1200)).status,200)
+  assert.equal((await buy('MX',910,crypto.randomUUID())).status,409)
+  const order=(await (await buy('MX',910)).json()).order
+  assert.equal(order.smsCountry,'MX')
+  assert.equal(s.db.prepare('SELECT price_cents FROM orders WHERE id=?').get(order.id)!.price_cents,910)
+  for(const [version,action] of ['pay','acquire-phone'].entries())
+    assert.equal((await s.request('/api/orders/'+order.id+'/demo-actions',{action,version},s.buyer)).status,200)
+  assert.match(String(s.db.prepare('SELECT sms_phone FROM orders WHERE id=?').get(order.id)!.sms_phone),/^\+52 DEMO/)
 })
