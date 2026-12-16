@@ -50,6 +50,7 @@
 .live-session-heading label svg { color:var(--muted-foreground); }
 .live-session-heading>a { display:inline-flex; align-items:center; gap:5px; flex-shrink:0; min-height:32px; color:var(--primary); font-size:12px; text-decoration:none; }
 .live-session-heading>a:hover { text-decoration:underline; text-underline-offset:3px; }
+.live-session-form > .primary-action + .live-session-hint { margin-top:8px; }
 .live-session-hint { font-size:11px; line-height:1.8; color:var(--muted-foreground); margin:3px 0 12px; }
 .live-session-form [data-slot=textarea] { min-height:140px; max-height:240px; background:var(--secondary); font-family:var(--font-mono,monospace); font-size:11px; line-height:1.8; }
 .live-session-validation { min-height:30px; padding-top:8px; }

@@ -46,7 +46,7 @@
 .rg-caption span { color:var(--muted-foreground); font-size:10px; letter-spacing:1px; }
 .rg-caption h3 { margin-top:7px; font-size:18px; line-height:1.4; font-weight:550; }
 .rg-caption p { margin-top:8px; font-size:12px; line-height:1.9; color:var(--muted-foreground); max-width:560px; overflow-wrap:anywhere; }
-.rg-navigation { display:flex; align-items:flex-start; gap:2px; padding-top:8px; }
+.rg-navigation { display:flex; align-items:flex-start; gap:8px; padding-top:8px; }
 .rg-external { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--primary); min-height:36px; }
 .rg-scope { margin-top:22px; padding-top:20px; border-top:1px solid var(--border); color:var(--muted-foreground); font-size:11px; line-height:1.9; }
 .rg-cursor { position:absolute; fill:var(--foreground); color:var(--card); stroke-width:1.5; filter:drop-shadow(0 2px 3px #0002); pointer-events:none; }
@@ -83,7 +83,7 @@
   .rg-caption { gap:8px; min-height:136px; padding-top:18px; }
   .rg-caption h3 { font-size:17px; }
   .rg-caption p { font-size:11px; }
-  .rg-navigation { gap:0; }
+  .rg-navigation { gap:6px; }
   .rg-navigation button { width:30px; }
   .rg-scope { margin-top:18px; font-size:10px; }
   .rg-external { font-size:11px; }

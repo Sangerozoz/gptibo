@@ -46,8 +46,8 @@ function ClaimWindow({ deadline, onUpdated, pendingAction, action }: Pick<Checko
       <div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div>
       <h3>{deadline ? <>首号预留剩余 <span role="timer">{format(seconds)}</span></> : '领取测试号码'}</h3>
       <p>{deadline && <>超时未领取将登记模拟退款。<br /></>}首次取号开始计算整单时间，关闭页面不暂停。</p>
+      <AsyncButton className="primary-action" loading={pendingAction === 'acquire-phone'} pendingLabel="正在获取测试手机号" onClick={() => action('acquire-phone')}>获取测试手机号 <ArrowRight /></AsyncButton>
     </div>
-    <AsyncButton className="primary-action" loading={pendingAction === 'acquire-phone'} pendingLabel="正在获取测试手机号" onClick={() => action('acquire-phone')}>获取测试手机号 <ArrowRight /></AsyncButton>
   </>
 }
 
