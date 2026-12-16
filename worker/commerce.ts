@@ -251,21 +251,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
-        let digest = ''
-        if (action === 'pay') {
-          const code = typeof data.cdk === 'string' ? data.cdk.trim().toUpperCase() : ''
-          if (!code || code.length > 80) throw new ApiError('请输入有效的 CDK。')
-          digest = await hash(code)
-          const valid = await env.INTEREST_DB.prepare(
-            'SELECT 1 FROM demo_codes WHERE digest=? AND plan=? AND country=? AND NOT EXISTS (SELECT 1 FROM orders WHERE demo_digest=?)'
-          ).bind(digest,o.plan,o.demo_country ?? '',digest).first()
-          if (!valid) throw new ApiError('CDK 无效、已使用或与套餐不符。',409)
-        }
+        if (action === 'pay' && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
+          throw new ApiError('CDK 兑换暂未开放。', 409)
         if (action === 'pay' && o.plan === 'codex-sms-once') {
-          return json({ order: await customerOrder(env,await reserveDemoPayment(env,o,digest)) })
+          return json({ order: await customerOrder(env,await reserveDemoPayment(env,o)) })
         }
         let patch: Partial<Order> | undefined
-        if (action === 'pay' && o.status === 'pending') patch = { status: 'session', payment_status: 'simulated', demo_digest: digest }
+        if (action === 'pay' && o.status === 'pending') patch = { status: 'session', payment_status: 'simulated' }
         if (action === 'cancel' && o.status === 'pending') patch = { status: 'cancelled' }
         if (o.plan === 'codex-sms-once' && !patch && (o.demo_until || o.demo_claim_until || action === 'acquire-phone')) {
           if (action !== 'receive-demo' && action !== 'replace-demo' && action !== 'acquire-phone') throw new ApiError('当前模拟订单不支持此操作。',409)
@@ -274,14 +266,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         if ((action === 'submit-success' || action === 'submit-failed') && o.status === 'session' && (o.plan !== 'codex-sms-once' || o.sms_phone)) patch = { status: 'processing', started_at: Date.now(), outcome: action === 'submit-success' ? 'success' : 'failed' }
         if (action === 'retry' && o.status === 'failed') patch = { status: 'session', started_at: null, outcome: null }
         if (!patch) throw new ApiError('当前状态不支持此操作，请刷新订单。', 409)
-        const actionNotes: Record<string, string> = { pay: 'CDK 模拟兑换成功（无实际收款）', cancel: '用户关闭未付款订单', 'acquire-phone': '写入测试号码（不提供接码服务）', 'submit-success': '提交内部任务（成功场景）', 'submit-failed': '提交内部任务（失败场景）', retry: '重新开启内部任务' }
+        const actionNotes: Record<string, string> = { pay: '模拟付款成功（无实际收款）', cancel: '用户关闭未付款订单', 'acquire-phone': '写入测试号码（不提供接码服务）', 'submit-success': '提交内部任务（成功场景）', 'submit-failed': '提交内部任务（失败场景）', retry: '重新开启内部任务' }
         o = await change(env, o, patch, 'customer', String(action), actionNotes[String(action)])
         return json({ order: await customerOrder(env, o) })
       }
     }
     throw new ApiError('未找到接口或请求方法不支持。', 404)
   } catch (e) {
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed: orders.demo_digest')) return json({error:'该 CDK 已使用。'},409)
     if (e instanceof RechargeError) return json({ error: e.message, code: e.code, retryable: e.retryable, retryAfter: e.retryAfter }, e.status, e.retryAfter === null ? {} : { 'Retry-After': String(e.retryAfter) })
     return json({ error: e instanceof ApiError ? e.message : '服务暂时不可用，请稍后重试。' }, e instanceof ApiError ? e.status : 503)
   }

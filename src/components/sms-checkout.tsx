@@ -34,14 +34,14 @@ function useRefreshAtExpiry(seconds: number, onUpdated: CheckoutProps['onUpdated
 }
 
 function ClaimWindow({ deadline, onUpdated, pendingAction, action }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  deadline?: number; action: (action: OrderAction, cdk?: string) => void
+  deadline?: number; action: (action: OrderAction) => void
 }) {
   const left = useClock()
   const seconds = deadline ? left(deadline) : Infinity
   useRefreshAtExpiry(seconds, onUpdated)
   if (!seconds) return <p role="status">领取已超时，正在确认退款状态…</p>
   return <>
-    <PaymentConfirmed>CDK 兑换成功</PaymentConfirmed>
+    <PaymentConfirmed>模拟付款成功</PaymentConfirmed>
     <div className="result-body">
       <div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div>
       <h3>{deadline ? <>首号预留剩余 <span role="timer">{format(seconds)}</span></> : '领取测试号码'}</h3>
@@ -52,7 +52,7 @@ function ClaimWindow({ deadline, onUpdated, pendingAction, action }: Pick<Checko
 }
 
 function NumberWindow({ demo, action, onUpdated, pendingAction }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  demo: DemoWindow; action: (action: OrderAction, cdk?: string) => void
+  demo: DemoWindow; action: (action: OrderAction) => void
 }) {
   const left = useClock()
   const orderSeconds = left(demo.expiresAt)
@@ -93,7 +93,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
     {error && <p role="alert" className="copy-error">{error}</p>}
     {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
       {order.status === 'pending' && <>
-        <CdkPayment key={order.id} order={order} busy={busy} onRedeem={cdk => onAction(order.id, 'pay', cdk)} />
+        <CdkPayment key={order.id} order={order} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
       </>}
       {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}

@@ -50,6 +50,7 @@ export interface Env {
   PAYMENT_TEST_ENABLED?: string
   /** Opens nonfinancial purchase testing. Disable before enabling real storefront collection. */
   ORDER_TESTING_ENABLED?: string
+  simulatePaymentForTests?: () => boolean
   PAYMENT_NOTIFY_ORIGIN?: string
   ALIPAY_APP_ID?: string
   ALIPAY_SELLER_ID?: string

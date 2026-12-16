@@ -97,7 +97,7 @@ export function RechargeSitePreview() {
       {refreshTarget => <div className="checkout-body live-checkout" aria-busy={submitting}>
         {connecting ? <><PaymentConfirmed>CDK 已兑换，请连接要充值的账号。</PaymentConfirmed><LiveSessionForm session={session} confirmed={confirmed} touched={false} busy={submitting ? 'submit' : ''} onSessionChange={noop} onConfirmChange={noop} onTouch={noop} onSubmit={noop} /></>
           : result ? success ? <LiveRechargeSuccess accountEmailMasked={order.fulfillment!.accountEmailMasked} finishedAt={order.fulfillment!.finishedAt} onOrders={noop} /> : <LiveRechargeProcessing />
-          : <div className="live-payment rg-payment-body" data-phase={scene.phase} data-reduced={scene.reduced}><CdkPayment order={order} onRedeem={noop} busy={scene.phase === 2} /><div className="rg-payment-status">{scene.phase === 2 && <RequestNotice label="正在核对兑换码，完成后自动继续。" />}</div></div>}
+          : <div className="live-payment rg-payment-body" data-phase={scene.phase} data-reduced={scene.reduced}><CdkPayment order={order} /><div className="rg-payment-status">{scene.phase === 2 && <RequestNotice label="正在核对兑换码，完成后自动继续。" />}</div></div>}
         {!success && refreshTarget && createPortal(<Button variant="ghost" className="flow-refresh-action" disabled={submitting}><RefreshCw size={13} />刷新进度</Button>, refreshTarget)}
       </div>}
     </PurchaseFlow>

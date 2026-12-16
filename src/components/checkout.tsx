@@ -13,7 +13,7 @@ import { LiveCheckout } from './live-checkout'
 import { ManualCheckout } from './manual-checkout'
 import type { ServerOrder } from '@/lib/use-store'
 
-export type CheckoutProps = { testingEnabled?: boolean; order: ServerOrder | undefined; open: boolean; onOpenChange: (open: boolean) => void; onAction: (id: string, action: OrderAction, cdk?: string) => void; onOrders: () => void; busy?: boolean; pendingAction?: OrderAction; error?: string; onUpdated?: () => void; onOrderUpdated?: (order: ServerOrder) => void; refreshTarget?: HTMLElement | null; refreshDisabled?: boolean }
+export type CheckoutProps = { testingEnabled?: boolean; order: ServerOrder | undefined; open: boolean; onOpenChange: (open: boolean) => void; onAction: (id: string, action: OrderAction) => void; onOrders: () => void; busy?: boolean; pendingAction?: OrderAction; error?: string; onUpdated?: () => void; onOrderUpdated?: (order: ServerOrder) => void; refreshTarget?: HTMLElement | null; refreshDisabled?: boolean }
 export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, pendingAction, error, onUpdated, testingEnabled, onOrderUpdated, refreshTarget, refreshDisabled }: CheckoutProps) {
   const [credential, setCredential] = useState('')
   const [outcome, setOutcome] = useState<'success' | 'failed'>('success')
@@ -31,11 +31,11 @@ export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, 
       {error && <p role="alert" className="copy-error">{error}</p>}
       {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
         {order.status === 'pending' && <>
-          <CdkPayment key={order.id} order={order} busy={busy} onRedeem={cdk => onAction(order.id, 'pay', cdk)} />
+          <CdkPayment key={order.id} order={order} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
         </>}
         {order.status === 'session' && <>
-          <PaymentConfirmed>CDK 兑换成功，可继续检查账号连接。</PaymentConfirmed>
+          <PaymentConfirmed>模拟付款成功，可继续检查账号连接。</PaymentConfirmed>
           <div className="field-group"><label htmlFor="demo-session">ChatGPT Session <LockKeyhole size={14} /></label><textarea id="demo-session" value={credential} readOnly placeholder="点击下方按钮，填入测试凭据" rows={4} /><p>使用固定测试凭据，请勿输入真实登录信息。</p></div>
           <Button variant="outline" className="fill-demo" onClick={() => setCredential(DEMO_SESSION)}><FileCheck2 size={16} />{credential ? '测试凭据已填入' : '填入测试凭据'}{credential && <Check size={15} />}</Button>
           <div className="demo-outcome"><label htmlFor="outcome">测试结果</label><select id="outcome" value={outcome} onChange={e => setOutcome(e.target.value as 'success' | 'failed')}><option value="success">充值成功</option><option value="failed">凭据失效</option></select></div>
