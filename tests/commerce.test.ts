@@ -2685,6 +2685,10 @@ async function lifecycle(t:import('node:test').TestContext,country='MX') {
 for (const country of ['MX','GB']) {
   test('SMS lifecycle: '+country+' unbound checkout through receipt and terminal replay',async t=>{
     const s=await lifecycle(t,country)
+    const catalog=await (await s.request('/api/catalog')).json()
+    const offer=catalog.plans.find((item:{id:string})=>item.id==='codex-sms-once')
+    assert.deepEqual(offer.smsRules,{phoneMinutes:3,minutes:10,swaps:5})
+    assert.deepEqual(offer.smsPrices,{GB:500,MX:600})
     const pending=await s.check(0,'pending',undefined,0,0)
     assert.equal(pending.paymentStatus,'unpaid')
     assert.equal(pending.smsCountry,undefined)

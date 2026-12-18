@@ -27,7 +27,7 @@ function fulfillmentNotice(plan: PlanId) {
     }
     case 'codex-sms': return {
       emphasis: '单次接码服务，请先确认适用范围。',
-      steps: ['付款后在订单获取手机号，再按指引查询验证码。', '接收结果在原订单查看，无需提交 ChatGPT Session。'],
+      steps: ['兑换后在订单获取手机号，再按指引查询验证码。', '接收结果在原订单查看，无需提交 ChatGPT Session。'],
     }
     default: return {
       emphasis: ORDER_PLANS.find(item => item.id === plan)?.renewalOnly ? '仅支持已有订阅续费，请确认账号符合要求。' : '付款后需连接账号并提交充值。',
@@ -39,10 +39,11 @@ function fulfillmentNotice(plan: PlanId) {
 // Render inside PurchaseFlow's existing popup so continuing never swaps focus traps.
 export function PurchaseNotice({ smsCountry, plan, purchaseNote, supportsWarranty = true, titleRef, onCancel, onContinue }: { smsCountry?: 'GB' | 'MX'; plan: PlanId; purchaseNote?: string; supportsWarranty?: boolean; titleRef: RefObject<HTMLHeadingElement | null>; onCancel: () => void; onContinue: () => void }) {
   const product = productForPlan(plan)
+  const sms = plan === 'codex-sms-once'
   const notice = fulfillmentNotice(plan)
   return <>
       <DialogHeader>
-        <DialogTitle ref={titleRef} tabIndex={-1}>下单须知</DialogTitle>
+        <DialogTitle ref={titleRef} tabIndex={-1}>{sms ? '兑换须知' : '下单须知'}</DialogTitle>
         <DialogDescription>{product.name} · {ORDER_PLANS.find(item => item.id === plan)?.name}{smsCountry ? ' · ' + countryLabel(smsCountry) : ''}</DialogDescription>
       </DialogHeader>
       <div className="purchase-notice-body">
@@ -50,10 +51,10 @@ export function PurchaseNotice({ smsCountry, plan, purchaseNote, supportsWarrant
         <ol className="purchase-notice-steps">{notice.steps.map(step => <li key={step}>{step}</li>)}</ol>
         {!supportsWarranty && <section className="purchase-notice-product" role="note"><h3>不支持售后质保</h3><p>该商品不支持售后质保，购买后无法提交售后申请。请确认接受此说明后再继续下单；如有疑问，请先联系商店客服。</p></section>}
         {purchaseNote?.trim() && <section className="purchase-notice-product"><h3>购买提醒</h3><p>{purchaseNote}</p></section>}
-        <p className="purchase-notice-help">领取有疑问？请先联系支持，确认后再购买。</p>
+        <p className="purchase-notice-help">领取有疑问？请先联系支持，确认后再{sms ? '兑换' : '购买'}。</p>
       </div>
       <footer className="purchase-notice-footer">
-        <div className="purchase-notice-actions"><Button variant="outline" onClick={onCancel}>暂不购买</Button><Button onClick={onContinue}>继续下单 <ArrowRight size={16} /></Button></div>
+        <div className="purchase-notice-actions"><Button variant="outline" onClick={onCancel}>{sms ? '暂不兑换' : '暂不购买'}</Button><Button onClick={onContinue}>{sms ? '继续兑换' : '继续下单'} <ArrowRight size={16} /></Button></div>
       </footer>
   </>
 }

@@ -92,6 +92,9 @@ export function useStore(page: string) {
     if (result) retryCreate.current = undefined
     return result
   }
+  // The newly created order is not in the current render's orders array yet.
+  const redeemSms = (order: ServerOrder, cdk: string) =>
+    mutate(() => api(`/api/orders/${order.id}/demo-actions`, { action: 'pay', version: order.version, cdk }), { id: order.id, action: 'pay' })
   const action = async (id: string, action: OrderAction, cdk?: string) => {
     const order = orders.find(item => item.id === id)
     if (!order) return
@@ -104,5 +107,5 @@ export function useStore(page: string) {
       return old && old.version > order.version ? previous : [order, ...previous.filter(item => item.id !== order.id)].sort((a,b) => b.createdAt-a.createdAt).slice(0,100)
     })
   }
-  return { orders, recoveryEmail, catalog, completedOrdersByProduct, paymentMethods, productOrder, hiddenProductIds, checkoutEnabled, testingEnabled, partner, directStore, catalogReady, supportContacts, announcement, shopUnavailable, ready, busy, pendingAction, error, refresh, create, action, acceptOrder }
+  return { orders, recoveryEmail, catalog, completedOrdersByProduct, paymentMethods, productOrder, hiddenProductIds, checkoutEnabled, testingEnabled, partner, directStore, catalogReady, supportContacts, announcement, shopUnavailable, ready, busy, pendingAction, error, refresh, create, redeemSms, action, acceptOrder }
 }

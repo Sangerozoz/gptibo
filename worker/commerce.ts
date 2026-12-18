@@ -117,15 +117,16 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const testing = env.ORDER_TESTING_ENABLED === 'true'
       const email = emailCheckoutEnabled(env), gmail = gmailCheckoutEnabled(env), delivery_supplier = delivery_supplierCheckoutEnabled(env)
       const mapped = live ? productMap(env) : {}
-      const [catalog, support, announcement, smsPrices] = await Promise.all([
+      const [catalog, support, announcement, smsPrices, smsRules] = await Promise.all([
         partner ? partnerCatalog(env, partner) : plans(env).then(plans => ({ plans })),
         supportContactsSettings(env, partner?.id),
         partner ? publicAnnouncement(env, partner.id) : null,
         testing && !live && !partner ? demoCountryPrices(env) : undefined,
+        testing && !live && !partner ? env.INTEREST_DB.prepare('SELECT phone_minutes AS phoneMinutes, minutes, swaps FROM sms_demo_rules WHERE id=1').first() : undefined,
       ])
       // Storefront prices are configured retail prices, independent of supplier latency.
       const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
-        ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
+        ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
         enabled: plan.enabled && (
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))

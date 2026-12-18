@@ -15,7 +15,6 @@ export function HeroStats({ offers }: { offers: CatalogPlan[] }) {
   const elementRef = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   const tiers = offers.filter(plan => plan.product_id === 'chatgpt').length
-  const smsPrice = offers.find(plan => plan.id === 'codex-sms-once')?.price_cents
   useEffect(() => {
     const element = elementRef.current
     if (!element) return
@@ -29,7 +28,7 @@ export function HeroStats({ offers }: { offers: CatalogPlan[] }) {
     <div className="hero-proof-heading"><span>适合你的选择，清楚的价格。</span></div>
     <dl className="hero-stats">
       <div><dt>ChatGPT 订阅档位</dt><dd>{tiers ? <><span className="sr-only">{tiers} 档</span><RollingNumber key={tiers} value={String(tiers)} /><small aria-hidden="true">档</small></> : '—'}</dd></div>
-      <div><dt>Codex 单次接码</dt><dd>{smsPrice !== undefined ? <><span className="sr-only">{smsPrice / 100} 元／次</span><small aria-hidden="true">¥</small><RollingNumber key={smsPrice} value={String(smsPrice / 100)} /></> : '—'}</dd></div>
+      <div><dt>Codex 单次接码</dt><dd>卡密兑换</dd></div>
     </dl>
   </aside>
 }
