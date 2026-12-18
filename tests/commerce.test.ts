@@ -1831,18 +1831,18 @@ async function demoFixture(t: import('node:test').TestContext) {
 test('timed simulation preserves deadline, rejects cooldown, simultaneous swaps and extra attempts',async t=>{
   const s=await demoFixture(t)
   const defaults=await s.rules()
-  assert.deepEqual([defaults.swaps,defaults.cooldown,defaults.hourly,defaults.issueHourly],[5,30,5,6])
+  assert.deepEqual([defaults.swaps,defaults.cooldown,defaults.hourly,defaults.issueHourly],[5,3,5,6])
   const {act,id}=await s.start()
   const initial=(await (await act('acquire-phone',1)).json()).order
   const window=initial.smsDemo
   assert.equal(window.remaining,5)
-  assert.equal(window.nextSwapAt-initial.updatedAt,30000)
+  assert.equal(window.nextSwapAt-initial.updatedAt,3000)
   assert.equal((await act('replace-demo',2)).status,429)
   const phones=new Set([initial.smsPhone])
   let now=initial.updatedAt
   t.mock.method(Date,'now',()=>now)
   for (const version of [2,3,4,5,6]) {
-    now+=29999
+    now+=2999
     assert.equal((await act('replace-demo',version)).status,429)
     now+=1
     const responses=await Promise.all([act('replace-demo',version),act('replace-demo',version)])
