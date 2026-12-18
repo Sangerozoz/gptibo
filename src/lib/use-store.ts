@@ -84,12 +84,12 @@ export function useStore(page: string) {
     } catch (e) { setError(errorMessage(e)); return undefined }
     finally { mutation.current = false; setBusy(false); setPendingAction(undefined) }
   }
-  const create = async (plan: PlanId, price: number, email: string, username?: string, preflightToken?: string, paymentMethod?: string, expectedFeeBps?: number, turnstileToken?: string, expectedSupportsWarranty = true, couponCode?: string, smsCountry?: 'GB' | 'MX') => {
+  const create = async (plan: PlanId, price: number, email: string, username?: string, preflightToken?: string, paymentMethod?: string, expectedFeeBps?: number, turnstileToken?: string, expectedSupportsWarranty = true, couponCode?: string, smsCountry?: 'GB' | 'MX', cdk?: string) => {
     if (!ready) { setError('订单服务尚未就绪，请稍后重试。'); return }
     if (!checkoutEnabled) { setError('该服务暂未开放购买，请稍后再来。'); return }
     if (!retryCreate.current || retryCreate.current.plan !== plan || retryCreate.current.price !== price || retryCreate.current.email !== email || retryCreate.current.username !== username || retryCreate.current.smsCountry !== smsCountry || retryCreate.current.couponCode !== couponCode) retryCreate.current = { plan, price, email, username, couponCode, smsCountry, key: crypto.randomUUID() }
     const attempt = retryCreate.current
-    const result = await mutate(() => api('/api/orders', { smsCountry, couponCode, email, plan, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, expectedSupportsWarranty, expectedPrice: Math.round(price * 100), key: attempt.key, partner: shopSlug }))
+    const result = await mutate(() => api('/api/orders', { cdk, smsCountry, couponCode, email, plan, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, expectedSupportsWarranty, expectedPrice: Math.round(price * 100), key: attempt.key, partner: shopSlug }))
     if (result) retryCreate.current = undefined
     return result
   }

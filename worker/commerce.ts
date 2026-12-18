@@ -4,7 +4,7 @@ import { activationReceipt, channels } from "./channels.ts"
 import { availableCard, smsCards } from './sms-cards.ts'
 import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
 import { resendConfigured, resendStatus } from './resend-status.ts'
-import { blocked, creationGuard, creationArgs, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
+import { blocked, creationGuard, creationArgs, creationFailure, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
 import { fivesimConfigured, fivesimProfile } from './fivesim/client.ts'
 import { isXGiftPlan, xUsername } from '../shared/xgift-products.ts'
@@ -185,6 +185,19 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const partner = await resolvePartner(env, data.partner)
       if (smsDemoClosed && data.plan === 'codex-sms-once') {
         await requireAdmin(request,env)
+      }
+      if (localRisk && data.plan === 'codex-sms-once' && !partner && !supplierCheckoutEnabled(env) && typeof data.cdk === 'string') {
+        await sweepDemo(env)
+        const active = await env.INTEREST_DB.prepare(`SELECT o.* FROM sms_cards c JOIN orders o
+          ON o.id=c.order_id AND o.sms_card_id=c.id
+          WHERE c.digest=? AND c.status='locked' AND c.state='enabled' AND (c.expires_at IS NULL OR c.expires_at>?)
+          AND o.mode='demo' AND o.plan='codex-sms-once' AND o.status='session' AND o.payment_status='simulated'
+          AND o.partner_id IS NULL AND o.owner_hash=? AND o.customer_email=? AND o.redemption_blocked=0 AND o.refund_hold=0`)
+          .bind(await hash(data.cdk.trim().toUpperCase()),Date.now(),ownerHash,email).first<Order>()
+        if (active) return json({ order: await customerOrder(env,active) })
+        await availableCard(env,{partner_id:null},data.cdk)
+      }
+      if (smsDemoClosed && data.plan === 'codex-sms-once') {
         if(partner || supplierCheckoutEnabled(env) || !await env.INTEREST_DB.prepare("SELECT slot FROM local_single_test WHERE phase IN ('ready','cancelled')").first()) throw new ApiError('请先生成墨西哥单次真实测试卡。',409)
       }
       const country = data.smsCountry
@@ -239,7 +252,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       ])
       const created = await env.INTEREST_DB.prepare('SELECT * FROM orders WHERE owner_hash=? AND idempotency_key=?').bind(ownerHash, data.key).first<Order>()
       if (!created && country && (await demoCountryPrices(env))[country] !== price) throw new ApiError('套餐价格已更新，请刷新后重新确认。',409)
-      if (!created && guarded) return await blocked(env,'下单或取号额度、采购预算不足，请稍后重试。')
+      if (!created && guarded) return await blocked(env,await creationFailure(env,now,ownerHash,email))
       if (!created || (created.demo_country ?? undefined) !== country || created.customer_email !== email || created.plan !== plan.id || created.partner_id !== (partner?.id ?? null)) throw new ApiError('商品已更新，请刷新后重试。', 409)
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)

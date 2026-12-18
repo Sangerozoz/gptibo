@@ -10,7 +10,8 @@ const spent = "(SELECT COALESCE(SUM(amount),0) FROM sms_demo_ledger WHERE kind='
 // All three operations check the same capacity in the write statement, not a prior read.
 const held = "mode='demo' AND status='session' AND demo_claim_until>? AND demo_reserved_cost IS NOT NULL"
 const reserved = `(SELECT COALESCE(SUM(demo_reserved_cost),0) FROM orders WHERE ${held})`
-const capacity = `MIN(CAST((budget - ${spent} - ${reserved}) / cost AS INTEGER),
+const budgetRemaining = `CAST((budget - ${spent} - ${reserved}) / cost AS INTEGER)`
+const capacity = `MIN(${budgetRemaining},
   issue_hourly - (SELECT count(*) FROM sms_demo_ledger l JOIN orders x ON l.order_id=x.id
     WHERE l.kind='issue' AND l.ts>=? AND (x.owner_hash=? OR x.customer_email=?))
   - (SELECT count(*) FROM orders WHERE ${held} AND (owner_hash=? OR customer_email=?)))`
@@ -59,8 +60,25 @@ export async function demoSettings(request: Request, env: Env) {
   return json({...rules, netCost, grossProfitCents: rules.salesCents - netCost * 100, paused: rules.spent + rules.reserved + rules.cost > rules.budget})
 }
 
+// A confirmed return without a code releases only the creation slot, never spend or issue limits.
+const hourlyOrders = `(SELECT count(*) FROM orders o WHERE mode='demo' AND plan='codex-sms-once'
+  AND created_at>=? AND (owner_hash=? OR customer_email=?)
+  AND NOT (o.status='cancelled' AND o.sms_card_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sms_demo_purchases p WHERE p.order_id=o.id
+      AND p.received_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM sms_card_phones ph WHERE ph.order_id=o.id AND NULLIF(ph.demo_code,'') IS NOT NULL)))`
 export const creationGuard = ` AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity} > 0
-  AND (SELECT count(*) FROM orders WHERE mode='demo' AND plan='codex-sms-once' AND created_at>=? AND (owner_hash=? OR customer_email=?)) < hourly)`
+  AND ${hourlyOrders} < hourly)`
+
+export async function creationFailure(env:Env,now:number,owner:string,email:string) {
+  const result = await env.INTEREST_DB.prepare(`SELECT CASE
+    WHEN ${hourlyOrders} >= hourly THEN '本小时下单次数已达上限，请稍后再试。'
+    WHEN ${budgetRemaining} < 1 THEN '今日采购预算不足，请联系支持。'
+    WHEN ${capacity} < 1 THEN '本小时取号次数已达上限，请稍后再试。'
+    END AS reason FROM sms_demo_rules WHERE id=1`)
+    .bind(now-hour,owner,email,dayStart(now),now,...capacityArgs(now,owner,email)).first<{reason:string|null}>()
+  return result?.reason ?? '商品已更新，请刷新后重试。'
+}
 export const creationArgs = (now:number, owner:string, email:string) => [...capacityArgs(now,owner,email),now-hour,owner,email]
 export async function blocked(env: Env, message: string): Promise<never> {
   await env.INTEREST_DB.prepare("INSERT INTO sms_demo_ledger VALUES(?,NULL,'blocked',0,?)").bind(crypto.randomUUID(),Date.now()).run()

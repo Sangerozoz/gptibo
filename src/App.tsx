@@ -139,7 +139,7 @@ function App() {
   // Preserve the current step until the popup finishes its exit transition.
   const cancellingOrder = useRef<string | undefined>(undefined)
   const changeCheckoutOpen = (open: boolean) => { if (!open) { smsCode.current = ''; cancellingOrder.current = undefined } setCheckoutOpen(open) }
-  const create = async (email: string, username?: string, preflightToken?: string, paymentMethod?: string, expectedFeeBps?: number, turnstileToken?: string, couponCode?: string, couponPrice?: number) => { if (acceptedPlan !== purchaseDraft.plan) { setPurchaseNoticeOpen(true); return } const order = await store.create(purchaseDraft.plan, couponPrice ?? purchaseDraft.price, email, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, purchaseDraft.supportsWarranty, couponCode, purchaseDraft.smsCountry); if (order) {
+  const create = async (email: string, username?: string, preflightToken?: string, paymentMethod?: string, expectedFeeBps?: number, turnstileToken?: string, couponCode?: string, couponPrice?: number) => { if (acceptedPlan !== purchaseDraft.plan) { setPurchaseNoticeOpen(true); return } const order = await store.create(purchaseDraft.plan, couponPrice ?? purchaseDraft.price, email, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, purchaseDraft.supportsWarranty, couponCode, purchaseDraft.smsCountry, purchaseDraft.plan === 'codex-sms-once' ? smsCode.current || undefined : undefined); if (order) {
     const code = smsCode.current
     smsCode.current = ''
     setEmailOpen(false)
