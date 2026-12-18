@@ -194,9 +194,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const offer = partner ? await env.INTEREST_DB.prepare('SELECT * FROM partner_prices WHERE partner_id=? AND plan=?').bind(partner.id, plan.id).first<{ price_cents: number; cost_cents: number; version: number }>() : null
       if (partner && !offer) throw new ApiError('该代理尚未开通此套餐。', 409)
       const countryDemo = !live && !partner && plan.id === 'codex-sms-once'
-      if (countryDemo && !country) throw new ApiError('请选择英国或墨西哥。')
+      if (countryDemo && !country && !localRisk) throw new ApiError('请选择英国或墨西哥。')
       if (!countryDemo && country) throw new ApiError('该订单不支持模拟国家选择。')
-      const price = country ? (await demoCountryPrices(env))[country] : offer?.price_cents ?? plan.price_cents
+      const price = country ? (await demoCountryPrices(env))[country] : countryDemo ? Math.min(...Object.values(await demoCountryPrices(env))) : offer?.price_cents ?? plan.price_cents
       if (data.expectedPrice !== price) throw new ApiError('套餐价格已更新，请刷新后重新确认。', 409)
       const snapshot = live && !emailDelivery && !isXGiftPlan(plan.id) ? await supplierSnapshot(env, plan.id, price, offer?.cost_cents) : null
       const delivery_supplier = isDeliverySupplierPlan(plan.id) ? await delivery_supplierSnapshot(env, plan.id, price, offer?.cost_cents, plan.delivery_instructions) : null
@@ -263,15 +263,16 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
-        const cardId = action==='pay' && localRisk && o.plan==='codex-sms-once' && data.cdk!==undefined
+        const card = action==='pay' && localRisk && o.plan==='codex-sms-once' && data.cdk!==undefined
           ? await availableCard(env,o,data.cdk) : undefined
-        if (action === 'pay' && !cardId && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
+        if (action === 'pay' && !card && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
           throw new ApiError('CDK 兑换暂未开放。', 409)
-        if (localRisk && action === 'pay') await checkDemoBudget(env,o)
+        const matched = card ? {...o, demo_country:card.country, price_cents:(await demoCountryPrices(env))[card.country]} : o
+        if (localRisk && action === 'pay') await checkDemoBudget(env,matched)
         if (localRisk && action === 'retry' && await env.INTEREST_DB.prepare('SELECT 1 FROM risk_quotes WHERE id=?').bind(o.id).first())
           throw new ApiError('该采购已结束，不可重复执行。',409)
         if (action === 'pay' && o.plan === 'codex-sms-once') {
-          return json({ order: await customerOrder(env,await reserveDemoPayment(env,o,cardId)) })
+          return json({ order: await customerOrder(env,await reserveDemoPayment(env,matched,card?.id)) })
         }
         if (localRisk && o.sms_card_id && action==='expire-demo') {
           return json({order:await customerOrder(env,await demoTransition(env,o,'expire-demo'))})

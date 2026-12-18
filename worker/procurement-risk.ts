@@ -101,10 +101,10 @@ export async function checkDemoBudget(env:Env,o:Order) {
   const decision=Math.max(o.price_cents,cost)>s.threshold?'pending':'auto'
   await db.prepare(`INSERT INTO risk_quotes(id,supplier,sku,cost,supplier_version,decision,expires)
     SELECT id,?,?,?,?,?,? FROM orders WHERE id=? AND version=? AND status='pending' AND payment_status='unpaid' AND mode='demo'
-    ON CONFLICT(id) DO UPDATE SET cost=excluded.cost,supplier_version=excluded.supplier_version,
+    ON CONFLICT(id) DO UPDATE SET sku=excluded.sku,cost=excluded.cost,supplier_version=excluded.supplier_version,
       decision=excluded.decision,expires=excluded.expires
     WHERE risk_quotes.decision!='rejected' AND (risk_quotes.expires<=? OR risk_quotes.supplier_version!=excluded.supplier_version
-      OR risk_quotes.cost!=excluded.cost)`).bind(supplier,sku,cost,s.version,decision,now+15*60000,o.id,o.version,now).run()
+      OR risk_quotes.sku!=excluded.sku OR risk_quotes.cost!=excluded.cost)`).bind(supplier,sku,cost,s.version,decision,now+15*60000,o.id,o.version,now).run()
   const quote=await db.prepare('SELECT decision FROM risk_quotes WHERE id=?').bind(o.id).first<{decision:string}>()
   if (quote?.decision==='pending') throw new ApiError('订单待人工确认，暂未付款。',409)
   if (!quote||!['auto','approved'].includes(quote.decision)) throw new ApiError('订单已处理或未通过审批，未付款。',409)

@@ -7,13 +7,15 @@ import { Button } from '@/components/ui/button'
 export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (code: string) => void }) {
   const [code, setCode] = useState('')
   if (redeem && order.mode === 'demo' && order.plan === 'codex-sms-once' && ['localhost','127.0.0.1'].includes(location.hostname)) {
+    const match = /^SMS-(GB|MX)-/.exec(code.trim().toUpperCase())
+    const country = match?.[1] === 'GB' || match?.[1] === 'MX' ? match[1] : undefined
     return <form className="grid gap-4" onSubmit={event => {
       event.preventDefault()
       if (code.trim()) redeem(code.trim())
     }}>
       <div className="field-group">
-        <label htmlFor="checkout-code">{countryLabel(order.smsCountry) || 'Codex 接码'} · 单次接码卡密</label>
-        <Input id="checkout-code" placeholder="请输入对应国家的卡密" autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} required />
+        <label htmlFor="checkout-code">单次接码卡密 <span aria-live="polite">{country ? ' · ' + countryLabel(country) : ' · 自动匹配国家'}</span></label>
+        <Input id="checkout-code" placeholder="请输入接码卡密" autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} required />
         <p>收到验证码后核销，整单超时未收码可再次使用原卡密。</p>
       </div>
       <Button className="primary-action" type="submit" disabled={!code.trim()}>确认兑换</Button>

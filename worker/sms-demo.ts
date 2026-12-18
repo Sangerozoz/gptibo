@@ -66,12 +66,15 @@ export async function reserveDemoPayment(env:Env,o:Order,cardId?:string):Promise
   const db=env.INTEREST_DB, now=Date.now(), event=crypto.randomUUID()
   await db.batch([
     db.prepare(`UPDATE orders SET status='session',payment_status='simulated',demo_claim_until=?,
-      ${cardId ? 'sms_card_id=?,' : ''}
+      ${cardId ? `sms_card_id=?,demo_country=?,price_cents=?,
+        plan_name=(SELECT name FROM catalog_plans WHERE id=orders.plan) || ?,` : ''}
       demo_reserved_cost=(SELECT cost FROM sms_demo_rules), version=version+1,updated_at=?,last_event_id=?
       WHERE id=? AND version=? AND mode='demo' AND plan='codex-sms-once' AND status='pending'
       AND payment_status='unpaid' AND refund_hold=0 AND redemption_blocked=0
+      ${cardId ? `AND EXISTS(SELECT 1 FROM sms_demo_rules WHERE id=1 AND CASE ? WHEN 'GB' THEN gb_cents ELSE mx_cents END=?)
+        AND EXISTS(SELECT 1 FROM risk_quotes WHERE id=orders.id AND sku=?)` : ''}
       AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0)`)
-      .bind(now+300000,...(cardId?[cardId]:[]),now,event,o.id,o.version,...capacityArgs(now,o.owner_hash,o.customer_email)),
+      .bind(now+300000,...(cardId?[cardId,o.demo_country!,o.price_cents,o.demo_country==='GB'?' · 英国':' · 墨西哥']:[]),now,event,o.id,o.version,...(cardId?[o.demo_country!,o.price_cents,o.demo_country!]:[]),...capacityArgs(now,o.owner_hash,o.customer_email)),
     db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
       SELECT ?,id,'customer','pay','pending','session','${cardId?'卡密已锁定，已预留首号':'模拟付款成功，已预留首号'}',version,?
       FROM orders WHERE id=? AND last_event_id=?`).bind(event,now,o.id,event),

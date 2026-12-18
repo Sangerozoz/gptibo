@@ -26,12 +26,12 @@ export async function smsCards(request: Request, env: Env) {
 }
 
 export async function availableCard(env:Env, order:Order, input:unknown) {
-  if (order.partner_id || !order.demo_country || typeof input !== 'string') throw new ApiError('请选择接码国家并输入卡密。')
+  if (order.partner_id || typeof input !== 'string') throw new ApiError('请输入接码卡密。')
   const code=input.trim().toUpperCase()
   if (!/^SMS-(GB|MX)-[0-9A-F]{32}$/.test(code)) throw new ApiError('接码卡密格式不正确。',409)
   await sweepDemo(env)
-  const card=await env.INTEREST_DB.prepare("SELECT id FROM sms_cards WHERE digest=? AND country=? AND status='available'")
-    .bind(await hash(code),order.demo_country).first<{id:string}>()
-  if (!card) throw new ApiError('卡密不可用，请核对国家、卡密或已有订单。',409)
-  return card.id
+  const card=await env.INTEREST_DB.prepare("SELECT id,country FROM sms_cards WHERE digest=? AND status='available'")
+    .bind(await hash(code)).first<{id:string;country:'GB'|'MX'}>()
+  if (!card) throw new ApiError('卡密不可用，请核对卡密或已有订单。',409)
+  return card
 }

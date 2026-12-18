@@ -2295,12 +2295,18 @@ test('Local cards: timeout returns same code, no cash refund, stale requests can
 
 test('Local cards: country, access and budget checks precede lock',async()=>{
   const s=await cardStore('MX')
-  assert.equal((await s.redeem((await s.sms()).id)).status,409)
+  const prior=await s.sms()
+  s.db.exec('UPDATE sms_demo_rules SET mx_cents=600')
+  const matched=(await (await s.redeem(prior.id)).json()).order
+  assert.equal(matched.smsCountry,'MX')
+  assert.equal(matched.price,6)
+  assert.equal((await s.act(prior.id,'expire-demo',1)).status,200)
   assert.notEqual((await s.request('/api/admin/sms-cards',{country:'GB'},s.buyer)).status,200)
   const outside=await setup()
   assert.equal((await outside.request('/api/admin/sms-cards',undefined,await outside.login())).status,404)
-  const r=await s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',smsCountry:'MX',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
+  const r=await s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',expectedPrice:600,key:crypto.randomUUID()},s.buyer)
   const {id}=(await r.json()).order
+  assert.equal((await s.act(id,'pay',0,s.code.replace('MX','GB'))).status,409)
   s.db.exec('UPDATE risk_switch SET stopped=1')
   assert.equal((await s.redeem(id)).status,409)
   assert.equal((await s.list())[0].status,'available')
