@@ -17,6 +17,10 @@ async function policies(env:Env, now:number) {
     GROUP BY s.id ORDER BY s.id`).bind(now-hour,now-24*hour,now).all<Policy>()
   return result.results.map(s => {
     const alerts:string[] = []
+    if (s.id==='recharge') return {
+      id:s.id,name:s.name,threshold:s.threshold,maxFailures:s.max_failures,failures:s.failures,
+      paused:!!s.paused,version:s.version,alerts:s.failures>=s.max_failures?['连续失败已触发暂停']:alerts
+    }
     for (const [label,ratio] of [['小时',s.hourUsed/s.hourly],['24 小时',s.dayUsed/s.daily]] as const) {
       if (ratio>=0.7) alerts.push(label+'额度已用 '+Math.floor(ratio*100)+'%'+(ratio>=1?'，暂停新增采购':ratio>=0.9?'，高风险':'，请关注'))
     }
@@ -49,17 +53,26 @@ export async function riskAdmin(request:Request,env:Env) {
     } else if (d.action==='save') {
       const s=(await policies(env,now)).find(p=>p.id===id)
       if (!s||s.version!==d.version) throw new ApiError('配置已变化，请刷新。',409)
-      if (!positive(d.limit)||!positive(d.hour)||!positive(d.day)||!positive(d.threshold)||d.limit>d.hour||d.hour>d.day||
-          !positive(d.maxFailures)||d.maxFailures>1000||typeof d.paused!=='boolean') throw new ApiError('限额或失败次数无效。')
-      const prices=d.prices as Record<string,number>
-      if (!prices||Object.keys(prices).length!==Object.keys(s.prices).length||!Object.keys(s.prices).every(k=>positive(prices[k])))
-        throw new ApiError('请填写每个套餐的采购上限。')
+      if (!positive(d.threshold)||!positive(d.maxFailures)||d.maxFailures>1000||typeof d.paused!=='boolean')
+        throw new ApiError('审批门槛或失败次数无效。')
       const reset=s.paused&&!d.paused
       const paused=d.paused||(!reset&&s.failures>=d.maxFailures)
-      update=db.prepare(`UPDATE risk_suppliers SET per_order=?,hourly=?,daily=?,threshold=?,max_failures=?,prices=?,paused=?,
-        failures=CASE WHEN ? THEN 0 ELSE failures END,version=version+1 WHERE id=? AND version=?`)
-        .bind(d.limit,d.hour,d.day,d.threshold,d.maxFailures,JSON.stringify(prices),Number(paused),Number(reset),id,s.version)
-      note=JSON.stringify({limit:d.limit,hour:d.hour,day:d.day,threshold:d.threshold,maxFailures:d.maxFailures,prices,paused})
+      if (id==='recharge') {
+        update=db.prepare(`UPDATE risk_suppliers SET threshold=?,max_failures=?,paused=?,
+          failures=CASE WHEN ? THEN 0 ELSE failures END,version=version+1 WHERE id=? AND version=?`)
+          .bind(d.threshold,d.maxFailures,Number(paused),Number(reset),id,s.version)
+        note=JSON.stringify({threshold:d.threshold,maxFailures:d.maxFailures,paused})
+      } else {
+        if (!s.prices||!positive(d.limit)||!positive(d.hour)||!positive(d.day)||d.limit>d.hour||d.hour>d.day)
+          throw new ApiError('采购限额无效。')
+        const prices=d.prices as Record<string,number>
+        if (!prices||Object.keys(prices).length!==Object.keys(s.prices).length||!Object.keys(s.prices).every(k=>positive(prices[k])))
+          throw new ApiError('请填写每个套餐的采购上限。')
+        update=db.prepare(`UPDATE risk_suppliers SET per_order=?,hourly=?,daily=?,threshold=?,max_failures=?,prices=?,paused=?,
+          failures=CASE WHEN ? THEN 0 ELSE failures END,version=version+1 WHERE id=? AND version=?`)
+          .bind(d.limit,d.hour,d.day,d.threshold,d.maxFailures,JSON.stringify(prices),Number(paused),Number(reset),id,s.version)
+        note=JSON.stringify({limit:d.limit,hour:d.hour,day:d.day,threshold:d.threshold,maxFailures:d.maxFailures,prices,paused})
+      }
     } else throw new ApiError('未知操作。')
     if (d.action!=='stop') await confirmRiskChange(env,d.code)
     const auditId=crypto.randomUUID()
@@ -74,7 +87,6 @@ export async function riskAdmin(request:Request,env:Env) {
 }
 
 // No external calls. Only the test payment adapter can advance a quote to payment.
-const mockCosts:Record<string,number>={plus:12500,'pro-5x':68000,'pro-20x':110000,'pro-25x':295000}
 export async function checkDemoBudget(env:Env,o:Order) {
   const sms=o.plan==='codex-sms-once'
   const supplier=sms?'fivesim':'recharge'
@@ -82,10 +94,10 @@ export async function checkDemoBudget(env:Env,o:Order) {
   const db=env.INTEREST_DB, now=Date.now()
   const s=(await policies(env,now)).find(p=>p.id===supplier)
   if (!s||s.paused||await stopped(env)) throw new ApiError('采购已暂停，未付款。',409)
-  const cost=sms?(await db.prepare('SELECT cost FROM sms_demo_rules WHERE id=1').first<{cost:number}>())!.cost*100:mockCosts[o.plan]
-  if (!sku||!positive(cost)||!positive(s.prices[sku])||cost>s.prices[sku]||cost>s.limit)
+  const cost=sms?(await db.prepare('SELECT cost FROM sms_demo_rules WHERE id=1').first<{cost:number}>())!.cost*100:o.price_cents
+  if (!sku||!positive(cost)|| (sms && (!s.prices||!positive(s.prices[sku])||cost>s.prices[sku]||cost>s.limit)))
     throw new ApiError('采购报价缺失或超出成本上限，未付款。',409)
-  if (s.hourUsed+cost>s.hour||s.dayUsed+cost>s.day) throw new ApiError('采购额度不足，未付款。',409)
+  if (sms && s.prices && (s.hourUsed+cost>s.hour||s.dayUsed+cost>s.day)) throw new ApiError('采购额度不足，未付款。',409)
   const decision=Math.max(o.price_cents,cost)>s.threshold?'pending':'auto'
   await db.prepare(`INSERT INTO risk_quotes(id,supplier,sku,cost,supplier_version,decision,expires)
     SELECT id,?,?,?,?,?,? FROM orders WHERE id=? AND version=? AND status='pending' AND payment_status='unpaid' AND mode='demo'
