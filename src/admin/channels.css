@@ -6,9 +6,10 @@
 }
 .channel-view > form,
 .channel-view > section {
-  background: white;
-  border: 1px solid #e2e6eb;
-  border-radius: 16px;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: 14px;
   padding: clamp(14px, 2vw, 26px);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -44,9 +45,18 @@
   height: 36px;
   max-width: 100%;
   min-width: 0;
-  border: 1px solid #ddd;
+  border: 1px solid var(--input);
+  color: var(--foreground);
+  background: var(--card);
   border-radius: 8px;
   padding: 0 8px;
+}
+.dark .channel-view {
+  color-scheme: dark;
+}
+.channel-fields select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .channel-view fieldset label {
   display: flex;
@@ -60,23 +70,27 @@
 .channel-view small,
 .channel-view details {
   font-size: 13px;
-  color: #596577;
+  color: var(--muted-foreground);
 }
 .channel-view summary {
   cursor: pointer;
 }
 .channel-view p:not(:empty) {
   margin: 14px 0;
-  color: #25588f;
+  color: var(--primary);
 }
 .channel-view table {
   width: 100%;
   text-align: left;
   font-variant-numeric: tabular-nums;
 }
+.channel-view th {
+  background: var(--secondary);
+  color: var(--muted-foreground);
+}
 .channel-view :is(th, td) {
   padding: 10px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 .channel-view :is(th, td):nth-last-child(-n + 2) {
