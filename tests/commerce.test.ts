@@ -2239,3 +2239,72 @@ test('Local risk: Recharge saves without procurement fields, 5SIM still enforces
   assert.equal((await s.pay(id)).status,409)
   assert.equal(s.db.prepare('SELECT payment_status FROM orders WHERE id=?').get(id)!.payment_status,'unpaid')
 })
+
+async function cardStore(country='GB') {
+  const s=await localProcurement()
+  const path='/api/admin/sms-cards'
+  const list=async()=> (await (await s.request(path,undefined,s.admin)).json()).cards
+  const response=await s.request(path,{country},s.admin)
+  assert.equal(response.status,200)
+  const {code}=await response.json()
+  assert.match(code,/^SMS-(GB|MX)-[0-9A-F]{32}$/)
+  assert.equal(JSON.stringify(await list()).includes(code),false)
+  const act=(id:string,action:string,version:number,cdk?:string)=>s.request('/api/orders/'+id+'/demo-actions',{action,version,cdk},s.buyer)
+  const redeem=(id:string)=>act(id,'pay',0,code)
+  return {...s,code,list,act,redeem}
+}
+
+test('Local cards: concurrent lock, acquire, cooldown, swap and single consumption',async()=>{
+  const s=await cardStore()
+  const orders=[await s.sms(),await s.sms()]
+  const replies=await Promise.all(orders.map(o=>s.redeem(o.id)))
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  const i=replies.findIndex(r=>r.status===200)
+  const id=orders[i].id
+  assert.equal((await s.list())[0].orderId,id)
+  assert.equal((await replies[i].json()).order.smsCardStatus,'locked')
+  const first=(await (await s.act(id,'acquire-phone',1)).json()).order
+  assert.match(first.smsPhone,/^\+44 DEMO/)
+  assert.equal((await s.act(id,'replace-demo',2)).status,429)
+  s.db.prepare('UPDATE orders SET demo_next=0 WHERE id=?').run(id)
+  const next=(await (await s.act(id,'replace-demo',2)).json()).order
+  assert.notEqual(first.smsPhone,next.smsPhone)
+  assert.equal((await (await s.act(id,'receive-demo',3)).json()).order.smsCardStatus,'used')
+  assert.equal((await s.act(id,'expire-demo',4)).status,409)
+  assert.equal((await s.redeem(orders[1-i].id)).status,409)
+  assert.equal((await s.list())[0].status,'used')
+  assert.equal(s.db.prepare("SELECT count(*) n FROM sms_demo_ledger WHERE kind='issue'").get()!.n,2)
+})
+
+test('Local cards: timeout returns same code, no cash refund, stale requests cannot consume it',async()=>{
+  const s=await cardStore()
+  const {id}=await s.sms()
+  assert.equal((await s.redeem(id)).status,200)
+  assert.equal((await s.act(id,'acquire-phone',1)).status,200)
+  const expired=(await (await s.act(id,'expire-demo',2)).json()).order
+  assert.equal(expired.smsCardStatus,'returned')
+  assert.equal((await s.list())[0].status,'available')
+  assert.equal(s.db.prepare('SELECT count(*) n FROM refund_cases').get()!.n,0)
+  const second=await s.sms()
+  assert.equal((await s.redeem(second.id)).status,200)
+  assert.equal((await s.act(id,'receive-demo',2)).status,409)
+  assert.equal((await s.list())[0].orderId,second.id)
+  s.db.prepare('UPDATE orders SET demo_claim_until=1 WHERE id=?').run(second.id)
+  assert.equal((await s.list())[0].status,'available')
+})
+
+test('Local cards: country, access and budget checks precede lock',async()=>{
+  const s=await cardStore('MX')
+  assert.equal((await s.redeem((await s.sms()).id)).status,409)
+  assert.notEqual((await s.request('/api/admin/sms-cards',{country:'GB'},s.buyer)).status,200)
+  const outside=await setup()
+  assert.equal((await outside.request('/api/admin/sms-cards',undefined,await outside.login())).status,404)
+  const r=await s.request('/api/orders',{email:'buyer@example.test',plan:'codex-sms-once',smsCountry:'MX',expectedPrice:1000,key:crypto.randomUUID()},s.buyer)
+  const {id}=(await r.json()).order
+  s.db.exec('UPDATE risk_switch SET stopped=1')
+  assert.equal((await s.redeem(id)).status,409)
+  assert.equal((await s.list())[0].status,'available')
+  s.db.exec('UPDATE risk_switch SET stopped=0')
+  assert.equal((await s.redeem(id)).status,200)
+  assert.match((await (await s.act(id,'acquire-phone',1)).json()).order.smsPhone,/^\+52 DEMO/)
+})

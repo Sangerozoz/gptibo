@@ -62,17 +62,18 @@ export async function blocked(env: Env, message: string): Promise<never> {
   throw new ApiError(message,429)
 }
 
-export async function reserveDemoPayment(env:Env,o:Order):Promise<Order> {
+export async function reserveDemoPayment(env:Env,o:Order,cardId?:string):Promise<Order> {
   const db=env.INTEREST_DB, now=Date.now(), event=crypto.randomUUID()
   await db.batch([
     db.prepare(`UPDATE orders SET status='session',payment_status='simulated',demo_claim_until=?,
+      ${cardId ? 'sms_card_id=?,' : ''}
       demo_reserved_cost=(SELECT cost FROM sms_demo_rules), version=version+1,updated_at=?,last_event_id=?
       WHERE id=? AND version=? AND mode='demo' AND plan='codex-sms-once' AND status='pending'
       AND payment_status='unpaid' AND refund_hold=0 AND redemption_blocked=0
       AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0)`)
-      .bind(now+300000,now,event,o.id,o.version,...capacityArgs(now,o.owner_hash,o.customer_email)),
+      .bind(now+300000,...(cardId?[cardId]:[]),now,event,o.id,o.version,...capacityArgs(now,o.owner_hash,o.customer_email)),
     db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
-      SELECT ?,id,'customer','pay','pending','session','模拟付款成功，已预留首号',version,?
+      SELECT ?,id,'customer','pay','pending','session','${cardId?'卡密已锁定，已预留首号':'模拟付款成功，已预留首号'}',version,?
       FROM orders WHERE id=? AND last_event_id=?`).bind(event,now,o.id,event),
   ])
   const current=await db.prepare('SELECT * FROM orders WHERE id=?').bind(o.id).first<Order>()
@@ -97,19 +98,20 @@ export async function demoView(env:Env,o:Order) {
 export async function demoTransition(env:Env, o:Order, action:string):Promise<Order> {
   const db = env.INTEREST_DB
   const now = Date.now()
-  const expiry = action === 'demo-expire'
+  const forced = action==='expire-demo' && !!o.sms_card_id
+  const expiry = forced || action === 'demo-expire'
   const claimDue = !!o.demo_claim_until && o.demo_claim_until <= now
-  const reason = claimDue ? '本地模拟：首号未在规定时间内领取，释放额度并登记退款。' : '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
+  const reason = o.sms_card_id ? '接码超时，卡密已退回。' : claimDue ? '本地模拟：首号未在规定时间内领取，释放额度并登记退款。' : '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
   const numberDue = !!o.demo_phone_until && o.demo_phone_until <= now
   const orderDue = !!o.demo_until && o.demo_until <= now
-  const releaseOnly = expiry && !orderDue && numberDue && !!o.demo_left && (o.demo_next ?? 0) < (o.demo_until ?? 0)
+  const releaseOnly = expiry && !forced && !orderDue && numberDue && !!o.demo_left && (o.demo_next ?? 0) < (o.demo_until ?? 0)
   const receive = action === 'receive-demo'
   const swap = action === 'replace-demo'
   const acquire = action === 'acquire-phone'
   if (o.mode !== 'demo' || o.plan !== 'codex-sms-once' || o.payment_status !== 'simulated' || o.status !== 'session' ||
-      (acquire ? !!o.sms_phone || !!o.demo_until : (!o.demo_until && !(expiry && claimDue)) || (receive && !o.sms_phone)) ||
+      (acquire ? !!o.sms_phone || !!o.demo_until : (!o.demo_until && !(expiry && (forced || claimDue))) || (receive && !o.sms_phone)) ||
       (!expiry && !receive && !swap && !acquire)) throw new ApiError('当前订单不能执行此操作。',409)
-  if (expiry && !claimDue && !orderDue && !numberDue) return o
+  if (expiry && !forced && !claimDue && !orderDue && !numberDue) return o
   if (!expiry && (claimDue || orderDue || numberDue)) return demoTransition(env,o,'demo-expire')
   if (swap && !o.demo_left) return blocked(env,'本单换号次数已用完。')
   if (swap && now < (o.demo_next ?? 0)) return blocked(env,'换号冷却中，请稍后重试。')
@@ -121,7 +123,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const fixture = (o.demo_country === 'MX' ? '+52 DEMO-01' : o.demo_country === 'GB' ? '+44 DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
     ? db.prepare(`UPDATE orders SET status=?,sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
-       ${base} AND (demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,now,now,now)
+       ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
     : receive
     ? db.prepare(`UPDATE orders SET status='success',version=version+1,updated_at=?,last_event_id=?
        ${active} AND demo_until>? AND demo_phone_until>?`).bind(now,event,o.id,o.version,now,now)
@@ -147,7 +149,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
     FROM orders WHERE id=? AND last_event_id=?`).bind(crypto.randomUUID(),o.id,now,o.id,event))
   if (swap || acquire) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'issue',COALESCE(?,(SELECT cost FROM sms_demo_rules)),? FROM orders WHERE id=? AND last_event_id=?`).bind(event,o.demo_reserved_cost ?? null,now,o.id,event))
-  if (expiry && !releaseOnly) statements.push(
+  if (expiry && !releaseOnly && !o.sms_card_id) statements.push(
     db.prepare(`INSERT INTO refund_cases(id,order_id,request_key,reason,requested_cents,created_at,updated_at,last_event_id)
       SELECT ?,id,?,?,price_cents-refunded_cents,?,?,? FROM orders WHERE id=? AND last_event_id=? AND refund_hold=0
       AND refunded_cents<price_cents ON CONFLICT DO NOTHING`).bind(caseId,'demo-expiry-'+o.id,reason,now,now,event,o.id,event),

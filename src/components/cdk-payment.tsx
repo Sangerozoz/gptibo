@@ -1,8 +1,23 @@
+import { useState } from 'react'
 import type { ServerOrder } from '@/lib/use-store'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 
-export function CdkPayment({ order }: { order: ServerOrder }) {
+export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (code: string) => void }) {
+  const [code, setCode] = useState('')
+  if (redeem && order.mode === 'demo' && order.plan === 'codex-sms-once' && ['localhost','127.0.0.1'].includes(location.hostname)) {
+    return <form className="grid gap-4" onSubmit={event => {
+      event.preventDefault()
+      if (code.trim()) redeem(code.trim())
+    }}>
+      <div className="field-group">
+        <label htmlFor="checkout-code">{order.smsCountry === 'MX' ? '墨西哥' : '英国'} · 单次接码卡密</label>
+        <Input id="checkout-code" placeholder="请输入对应国家的卡密" autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} required />
+        <p>收到验证码后核销，整单超时未收码可再次使用原卡密。</p>
+      </div>
+      <Button className="primary-action" type="submit" disabled={!code.trim()}>确认兑换</Button>
+    </form>
+  }
   return <div className="grid gap-4">
     <div className="field-group">
       <label htmlFor="checkout-code">{order.planName} · 兑换码</label>

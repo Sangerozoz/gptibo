@@ -13,7 +13,7 @@ import { LiveCheckout } from './live-checkout'
 import { ManualCheckout } from './manual-checkout'
 import type { ServerOrder } from '@/lib/use-store'
 
-export type CheckoutProps = { testingEnabled?: boolean; order: ServerOrder | undefined; open: boolean; onOpenChange: (open: boolean) => void; onAction: (id: string, action: OrderAction) => void; onOrders: () => void; busy?: boolean; pendingAction?: OrderAction; error?: string; onUpdated?: () => void; onOrderUpdated?: (order: ServerOrder) => void; refreshTarget?: HTMLElement | null; refreshDisabled?: boolean }
+export type CheckoutProps = { testingEnabled?: boolean; order: ServerOrder | undefined; open: boolean; onOpenChange: (open: boolean) => void; onAction: (id: string, action: OrderAction, cdk?: string) => void; onOrders: () => void; busy?: boolean; pendingAction?: OrderAction; error?: string; onUpdated?: () => void; onOrderUpdated?: (order: ServerOrder) => void; refreshTarget?: HTMLElement | null; refreshDisabled?: boolean }
 export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, pendingAction, error, onUpdated, testingEnabled, onOrderUpdated, refreshTarget, refreshDisabled }: CheckoutProps) {
   const [credential, setCredential] = useState('')
   const [outcome, setOutcome] = useState<'success' | 'failed'>('success')
