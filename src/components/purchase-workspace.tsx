@@ -27,14 +27,13 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
   const purchaseNote = store.catalog?.find(p => p.id === plan.id)?.purchase_note
   if (product.id === 'codex-sms') {
     const {singleTest,trialClosed}=store.catalog?.find(p=>p.id===plan.id) ?? {}
-    if(trialClosed) return <ReturnedCard />
     const rules = store.catalog?.find(p => p.id === plan.id)?.smsRules
     const available = onRedeem && plan.enabled && store.checkoutEnabled && store.testingEnabled && rules && ['localhost','127.0.0.1'].includes(location.hostname)
     return <section className="purchase-workspace page-width reveal-in delay-1" aria-label="接码卡密兑换" id="subscriptions">
       <div className="product-area">
         <div className="product-heading"><ProductMark productId={product.id} /><div><h2>{product.name}</h2><p>单次短信接码</p></div></div>
-        {singleTest ? <div className="product-pitch"><h3>墨西哥 · 单次取号测试</h3><p>请使用本地后台生成的测试卡。验证后手动取号，最高扣除 0.5 渠道原币，可在订单内申请退号。</p></div> : <><div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>输入卡密后自动匹配国家，在订单中获取手机号和验证码。</p></div>
-        <div className="plan-label"><span>支持国家</span><span>无需手动选择</span></div>
+        <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>{singleTest ? '输入卡密，查看对应国家和使用状态。' : '输入卡密后自动匹配国家，在订单中获取手机号和验证码。'}</p></div>
+        <div className="plan-label"><span>{singleTest ? '卡密国家' : '支持国家'}</span><span>无需手动选择</span></div>
         <div className="sms-countries">
           {smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
           <div className="sms-flag-row" role="img" aria-label={'更多国家，'+smsCountryCodes.map(code=>smsCountries[code].name).join('、')} title={smsCountryCodes.map(code=>smsCountries[code].name).join('、')}>
@@ -42,14 +41,13 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
             {(['FR','DE','US','BR','IN'] as const).map(code=><span key={code} aria-hidden="true">{smsCountries[code].flag}</span>)}
           </div>
         </div>
-        </>}
         {!singleTest && rules && <div className="plan-features"><span><Check size={14} />单号 {rules.phoneMinutes} 分钟</span><span><Check size={14} />整单 {rules.minutes} 分钟</span><span><Check size={14} />最多换号 {rules.swaps} 次</span></div>}
         <div className="product-bottom"><ShieldCheck size={15} /><span>订单进度可查</span><button className="text-button" onClick={help}>兑换须知 <ChevronRight size={13} /></button></div>
       </div>
       <aside className="order-summary" aria-label="卡密兑换">
         <div className="summary-title"><h2>卡密兑换</h2><LockKeyhole size={18} /></div>
-        <div className="my-6"><SmsCodeForm singleTest={singleTest} redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} /></div>
-        <div className="summary-footnote"><CircleHelp size={15} /><p>第一次使用？<button onClick={singleTest?help:onGuide}>{singleTest?'查看测试说明':'看看如何接码'}</button></p><ArrowDown size={14} /></div>
+        <div className="my-6">{trialClosed ? <ReturnedCardForm /> : <SmsCodeForm singleTest={singleTest} redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} />}</div>
+        <div className="summary-footnote"><CircleHelp size={15} /><p>第一次使用？<button onClick={singleTest?help:onGuide}>{singleTest?'查看兑换须知':'看看如何接码'}</button></p><ArrowDown size={14} /></div>
       </aside>
     </section>
   }
@@ -74,7 +72,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
   )
 }
 
-function ReturnedCard() {
+function ReturnedCardForm() {
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   async function verify(cdk:string) {
@@ -82,14 +80,12 @@ function ReturnedCard() {
     setMessage('')
     try {
       const {orderId}=await api<{orderId:string}>('/api/admin/sms-cards',{action:'verify-returned',cdk})
-      setMessage('验卡通过 · 使用中，尚未核销。原订单 '+orderId)
+      setMessage('墨西哥 · 使用中，尚未核销。原订单 '+orderId)
     }catch(error){setMessage(errorMessage(error))}
     finally{setBusy(false)}
   }
-  return <section className="purchase-workspace page-width" aria-label="重新验卡" id="subscriptions">
-    <div className="product-area"><div className="product-heading"><ProductMark productId="codex-sms" /><h2>重新验证卡密</h2></div>
-      <p>退号不核销卡密。单次真实采购授权已结束，重新验卡不会扣费或分配新号码。</p></div>
-    <aside className="order-summary"><SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify}/>
-      <p role="status" className="mt-4 break-all">{message}</p></aside>
-  </section>
+  return <>
+    <SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify} hint="本次取号已结束。验卡可查看使用状态，不扣费、不分配新号码。"/>
+    {message && <p role="status" className="mt-4 break-all">{message}</p>}
+  </>
 }
