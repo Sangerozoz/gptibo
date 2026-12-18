@@ -8,7 +8,13 @@ import { Button } from './ui/button'
 import type { CatalogPlan } from '@/lib/api'
 import '@/styles/recharge-guide.css'
 
-const steps = [
+const showcase = import.meta.env.MODE === 'showcase'
+const steps = showcase ? [
+  {title:'选择套餐',short:'套餐',description:'比较不同套餐的价格和使用需求。',address:'套餐与售价',duration:5200},
+  {title:'核对订单',short:'确认',description:'核对套餐、订阅周期和合计金额。',address:'你的订单',duration:5200},
+  {title:'完成兑换',short:'兑换',description:'购买开放后，可在订单内兑换对应套餐。',address:'CDK 兑换',duration:5200},
+  {title:'查看进度',short:'进度',description:'在我的订单中查看开通进度和结果。',address:'我的订单',duration:5200},
+] : [
   { title: '登录 ChatGPT', short: '登录', description: '打开 chatgpt.com，登录你要充值的 ChatGPT 账号。', address: 'chatgpt.com/auth/login', duration: 6200 },
   { title: '复制完整 Session', short: '复制', description: '在已登录 ChatGPT 的同一个浏览器里，打开 chatgpt.com/api/auth/session，复制页面里的所有内容。', address: 'chatgpt.com/api/auth/session', duration: 6800 },
   { title: '选择套餐并下单', short: '下单', description: '返回本站，选择需要的套餐，填写下单邮箱并创建订单。', address: '本站 / 选择套餐', duration: 9000 },
@@ -22,6 +28,19 @@ function SessionCode({ selected = false }: { selected?: boolean }) {
 }
 
 function GuideScene({ step, offers, elapsed, reduced, running, outgoing = false }: { step: number; offers: CatalogPlan[]; elapsed: number; reduced: boolean; running: boolean; outgoing?: boolean }) {
+  if (showcase) {
+    const items = offers.filter(o => o.enabled && ['plus','pro-5x','pro-20x'].includes(o.id))
+    const index = reduced ? 0 : Math.min(items.length - 1, Math.floor(elapsed / 1750))
+    return <div key={step} data-outgoing={outgoing} className={`rg-scene${outgoing ? ' rg-scene-outgoing' : ''}`} aria-hidden="true">
+      <div className="rg-catalog-scene">
+        <span className="section-kicker">0{step+1} / {steps[step].short}</span>
+        <ProductLogo productId="chatgpt" />
+        <strong>{steps[step].title}</strong>
+        {step === 0 ? items.map((item,i) => <div key={item.id} className="rg-catalog-row" data-current={i===index}>{item.name}<span>¥{item.price_cents/100} / 月</span></div>) :
+        <div className="rg-catalog-row" data-current="true">{steps[step].address}<Check size={18}/></div>}
+      </div>
+    </div>
+  }
   return <div className={`rg-scene${outgoing ? ' rg-scene-outgoing' : ''}`} data-step={step} data-outgoing={outgoing} aria-hidden="true">
     {step === 0 ? <RechargeSceneCanvas>{() => <div className="rg-auth-page">
       <div className="rg-auth-brand">ChatGPT</div>
@@ -116,12 +135,12 @@ export function RechargeGuide({ offers }: { offers: CatalogPlan[] }) {
   const replay = () => { select(0); setPlaying(true) }
   const toggle = () => { if (step === steps.length - 1 && elapsed >= steps[step].duration) replay(); else setPlaying(value => !value) }
   return <section ref={root} id="how-it-works" className="recharge-guide page-width" aria-labelledby="recharge-guide-title" data-running={running} data-reduced={reduced}>
-    <header className="rg-heading"><div><span className="section-kicker">从登录，到到账</span><h2 id="recharge-guide-title">ChatGPT 充值流程</h2><p>先准备完整 Session，再下单、付款并提交。</p></div><div className="rg-controls">
+    <header className="rg-heading"><div><span className="section-kicker">{showcase ? "从选购，到开通" : "从登录，到到账"}</span><h2 id="recharge-guide-title">ChatGPT 充值流程</h2><p>{showcase ? "了解套餐选择、兑换与开通流程。" : "先准备完整 Session，再下单、付款并提交。"}</p></div><div className="rg-controls">
       {!reduced && <Button className="rg-play-toggle" variant="outline" size="icon" onClick={toggle} aria-label={playing ? '暂停流程动画' : '播放流程动画'}>{playing ? <Pause size={16} /> : <Play size={16} />}</Button>}
       <Button className="rg-replay-button" variant="ghost" onClick={replay} aria-label={reduced ? '回到第一步' : '重播'}><RotateCcw size={14} /><span>{reduced ? '回到开始' : '重播'}</span></Button>
     </div></header>
     <div className="rg-layout">
-      <ol className="rg-step-list" aria-label="充值步骤">{steps.map((item, index) => <li key={item.title}><button onClick={() => select(index)} aria-current={step === index ? 'step' : undefined} className={step === index ? 'rg-active' : ''}><span className="rg-step-number">{index < step ? <Check size={15} /> : `0${index + 1}`}</span><span className="rg-step-label"><strong>{item.title}</strong><small>{index === 1 ? '使用同一个浏览器' : index === 3 ? '输入兑换码，确认兑换' : index === 4 ? '先付款，再提交' : `第 ${index + 1} 步`}</small></span><span className="rg-step-short">{item.short}</span><ChevronRight size={14} className="rg-step-chevron" /></button></li>)}</ol>
+      <ol className="rg-step-list" aria-label="充值步骤">{steps.map((item, index) => <li key={item.title}><button onClick={() => select(index)} aria-current={step === index ? 'step' : undefined} className={step === index ? 'rg-active' : ''}><span className="rg-step-number">{index < step ? <Check size={15} /> : `0${index + 1}`}</span><span className="rg-step-label"><strong>{item.title}</strong><small>{showcase ? `第 ${index + 1} 步` : index === 1 ? '使用同一个浏览器' : index === 3 ? '输入兑换码，确认兑换' : index === 4 ? '先付款，再提交' : `第 ${index + 1} 步`}</small></span><span className="rg-step-short">{item.short}</span><ChevronRight size={14} className="rg-step-chevron" /></button></li>)}</ol>
       <div className="rg-player">
         <div className="rg-browser"><div className="rg-browser-bar"><div className="rg-window-dots"><i /><i /><i /></div><div className="rg-address"><LockKeyhole size={11} /><span key={step}>{steps[step].address}</span></div></div>
           <div className="rg-scene-viewport" data-step={step} style={{ height: sceneHeight }}>
@@ -131,7 +150,7 @@ export function RechargeGuide({ offers }: { offers: CatalogPlan[] }) {
           <div className="rg-progress"><span style={{ width: `${elapsed / steps[step].duration * 100}%` } as CSSProperties} /></div>
         </div>
         <div className="rg-caption"><div key={step} className="rg-caption-copy" aria-live={playing && !reduced ? 'off' : 'polite'}><span>0{step + 1} / 0{steps.length}</span><h3>{steps[step].title}</h3><p>{steps[step].description}</p></div><div className="rg-navigation"><Button variant="ghost" size="icon" disabled={step === 0} onClick={() => select(step - 1)} aria-label="上一步"><ChevronLeft size={18} /></Button><Button variant="ghost" size="icon" disabled={step === steps.length - 1} onClick={() => select(step + 1)} aria-label="下一步"><ChevronRight size={18} /></Button></div></div>
-        {(step === 0 || step === 1) && <a className="rg-external" href={step === 0 ? 'https://chatgpt.com' : 'https://chatgpt.com/api/auth/session'} target="_blank" rel="noreferrer">{step === 0 ? '打开 ChatGPT 登录' : '在当前浏览器打开 Session 页面'}<ExternalLink size={13} /></a>}
+        {!showcase && (step === 0 || step === 1) && <a className="rg-external" href={step === 0 ? 'https://chatgpt.com' : 'https://chatgpt.com/api/auth/session'} target="_blank" rel="noreferrer">{step === 0 ? '打开 ChatGPT 登录' : '在当前浏览器打开 Session 页面'}<ExternalLink size={13} /></a>}
       </div>
     </div>
     <p className="rg-scope">适用于 Plus、Pro 5×、Pro 20×、Pro 25× 自助充值。付款后提交完整 Session，开通进度以订单为准。</p>

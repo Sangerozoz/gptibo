@@ -55,7 +55,7 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
   }
   const chatgpt = matches('chatgpt', 'ai', 'ChatGPT Plus Pro')
   const gmail = matches('gmail', 'mail', 'Gmail 邮箱账号 email accounts 2FA')
-  const upcoming = UPCOMING_PRODUCTS.filter(p => matches(p.id, 'ai', p.name))
+  const upcoming = import.meta.env.MODE === "showcase" ? [] : UPCOMING_PRODUCTS.filter(p => matches(p.id, 'ai', p.name))
   const memberships = Object.entries(EMAIL_PRODUCTS).filter(([, p]) => p.productId !== 'gmail' && matches(p.productId, p.productId === 'gemini' ? 'ai' : 'learning', p.name + (p.productId === 'duolingo' ? ' Duolingo' : '')))
   const xgift = matches('x-premium', 'tool', 'X Premium 推特 Twitter 会员赠送')
   const xOffers = offers.filter(p => p.product_id === 'x-premium')
@@ -138,6 +138,6 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
       </>}
       <p className="store-order-note"><ReceiptText size={15} />{t('付款、交付与售后，都可以在')}<button onClick={onOrders}>{t('「我的订单」')}</button>{t('中继续。')}</p>
     </div>
-    {interest && <LaunchInterestDialog key={interest.id} product={interest} open={interestOpen} onOpenChange={setInterestOpen} />}
+    {import.meta.env.MODE !== "showcase" && interest && <LaunchInterestDialog key={interest.id} product={interest} open={interestOpen} onOpenChange={setInterestOpen} />}
   </section>
 }

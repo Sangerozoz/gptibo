@@ -1,0 +1,88 @@
+{
+  "products": [
+    {
+      "id": "chatgpt",
+      "nameZh": "ChatGPT",
+      "nameEn": "ChatGPT",
+      "descriptionZh": "自有账号充值 · Plus / Pro",
+      "descriptionEn": "Recharge your own account · Plus / Pro",
+      "categoryId": "ai",
+      "sortOrder": 0,
+      "listed": true,
+      "cardSize": "large",
+      "imageUrl": null
+    },
+    {
+      "id": "codex-sms",
+      "nameZh": "Codex 接码",
+      "nameEn": "Codex SMS",
+      "descriptionZh": "按次服务",
+      "descriptionEn": "Pay per use",
+      "categoryId": "ai",
+      "sortOrder": 1,
+      "listed": true,
+      "cardSize": "large",
+      "imageUrl": null
+    }
+  ],
+  "categories": [
+    {
+      "id": "ai",
+      "nameZh": "AI 订阅",
+      "nameEn": "AI subscriptions",
+      "sortOrder": 0,
+      "active": true
+    }
+  ],
+  "plans": [
+    {
+      "id": "plus",
+      "product_id": "chatgpt",
+      "name": "Plus",
+      "price_cents": 12900,
+      "enabled": 1,
+      "renewal_only": 0,
+      "display_label": "新手必备"
+    },
+    {
+      "id": "pro-5x",
+      "product_id": "chatgpt",
+      "name": "Pro 5×",
+      "price_cents": 68900,
+      "enabled": 1,
+      "renewal_only": 0,
+      "display_label": "进阶之选"
+    },
+    {
+      "id": "pro-20x",
+      "product_id": "chatgpt",
+      "name": "Pro 20×",
+      "price_cents": 111900,
+      "enabled": 1,
+      "renewal_only": 0,
+      "display_label": "大师玩家"
+    },
+    {
+      "id": "codex-sms-once",
+      "product_id": "codex-sms",
+      "name": "单次接码",
+      "price_cents": 500,
+      "enabled": 1,
+      "renewal_only": 0,
+      "display_label": "",
+      "smsPrices": {
+        "GB": 500,
+        "MX": 600
+      }
+    },
+    {
+      "id": "pro-25x",
+      "product_id": "chatgpt",
+      "name": "Pro 25×",
+      "price_cents": 299900,
+      "enabled": 0,
+      "renewal_only": 0,
+      "display_label": ""
+    }
+  ]
+}
