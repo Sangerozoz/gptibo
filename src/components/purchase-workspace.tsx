@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { api, errorMessage } from '@/lib/api'
 import { countryLabel, smsCountries, smsCountryCodes } from '@/lib/sms-country'
 import { SmsCodeForm } from './cdk-payment'
 import { MembershipScene } from './membership-scene'
@@ -25,10 +27,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
   const purchaseNote = store.catalog?.find(p => p.id === plan.id)?.purchase_note
   if (product.id === 'codex-sms') {
     const {singleTest,trialClosed}=store.catalog?.find(p=>p.id===plan.id) ?? {}
-    if(trialClosed) return <section className="purchase-workspace page-width" aria-label="接码测试已结束" id="subscriptions">
-      <div className="product-area"><div className="product-heading"><ProductMark productId={product.id} /><h2>单次取号测试已结束</h2></div>
-      <p>测试卡已使用，不能重复兑换。可在「我的订单」查看处理结果。</p></div>
-    </section>
+    if(trialClosed) return <ReturnedCard />
     const rules = store.catalog?.find(p => p.id === plan.id)?.smsRules
     const available = onRedeem && plan.enabled && store.checkoutEnabled && store.testingEnabled && rules && ['localhost','127.0.0.1'].includes(location.hostname)
     return <section className="purchase-workspace page-width reveal-in delay-1" aria-label="接码卡密兑换" id="subscriptions">
@@ -73,4 +72,24 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
           </aside>
         </section>
   )
+}
+
+function ReturnedCard() {
+  const [busy,setBusy]=useState(false)
+  const [message,setMessage]=useState('')
+  async function verify(cdk:string) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const {orderId}=await api<{orderId:string}>('/api/admin/sms-cards',{action:'verify-returned',cdk})
+      setMessage('验卡通过 · 使用中，尚未核销。原订单 '+orderId)
+    }catch(error){setMessage(errorMessage(error))}
+    finally{setBusy(false)}
+  }
+  return <section className="purchase-workspace page-width" aria-label="重新验卡" id="subscriptions">
+    <div className="product-area"><div className="product-heading"><ProductMark productId="codex-sms" /><h2>重新验证卡密</h2></div>
+      <p>退号不核销卡密。单次真实采购授权已结束，重新验卡不会扣费或分配新号码。</p></div>
+    <aside className="order-summary"><SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify}/>
+      <p role="status" className="mt-4 break-all">{message}</p></aside>
+  </section>
 }

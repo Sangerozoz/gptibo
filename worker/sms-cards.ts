@@ -38,12 +38,15 @@ async function listCards(request:Request,env:Env) {
   const now=Date.now()
   const revoked="EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned')"
   const blocked=`(state='banned' OR (expires_at IS NOT NULL AND expires_at<=?) OR ${revoked})`
+  // The storage lock is released on cancellation. Group previously validated cards by usage history.
+  const usageStatus="CASE WHEN status='available' AND EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id) THEN 'locked' ELSE status END"
+  const lastOrder="COALESCE(order_id,(SELECT id FROM orders WHERE sms_card_id=sms_cards.id ORDER BY created_at DESC,rowid DESC LIMIT 1))"
   const tab=p.get('status')
   if (tab) {
     filters.push(tab==='banned' ? blocked : 'NOT '+blocked)
     args.push(now)
     if (tab!=='banned') {
-      filters.push('status=?')
+      filters.push(usageStatus+'=?')
       args.push(tab)
     }
   }
@@ -60,14 +63,14 @@ async function listCards(request:Request,env:Env) {
   }
   const query=p.get('q')?.trim().toUpperCase()
   if (query) {
-    filters.push('(instr(prefix,?)>0 OR instr(suffix,?)>0 OR instr(upper(order_id),?)>0)')
+    filters.push(`(instr(prefix,?)>0 OR instr(suffix,?)>0 OR instr(upper(${lastOrder}),?)>0)`)
     args.push(query,query,query)
   }
   const where=filters.length?' WHERE '+filters.join(' AND '):''
   const db=env.INTEREST_DB
   const count=await db.prepare('SELECT COUNT(*) AS n FROM sms_cards'+where).bind(...args).first<{n:number}>()
-  const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,state,expires_at AS expiresAt,
-      created_at AS createdAt,order_id AS orderId,
+  const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,${usageStatus} AS usageStatus,state,expires_at AS expiresAt,
+      created_at AS createdAt,${lastOrder} AS orderId,
       (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,
       ${revoked} AS revoked,ciphertext IS NOT NULL AS copyable
       FROM sms_cards${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`)
@@ -83,6 +86,12 @@ export async function smsCards(request: Request, env: Env) {
   const audit=(action:string,target:string,note:string)=>db.prepare(
     'INSERT INTO admin_audit(id,action,target_id,note,created_at) VALUES(?,?,?,?,?)'
   ).bind(crypto.randomUUID(),'sms-card-'+action,target,note,now)
+  if (data.action==='verify-returned' && env.SMS_DEMO_DISABLED==='true'){
+    const card=await availableCard(env,{partner_id:null},data.cdk)
+    const row=await db.prepare("SELECT order_id FROM local_single_test WHERE card_id=? AND phase IN ('cancelled','ended')").bind(card.id).first<{order_id:string}>()
+    if(!row)throw new ApiError('请核对此次测试卡密。',409)
+    return json({orderId:row.order_id})
+  }
   if (data.action==='generate') {
     const {country,count,days}=data
     if (!isSmsCountry(country)) throw new ApiError('请选择支持的接码国家。')
@@ -181,7 +190,7 @@ export async function smsCards(request: Request, env: Env) {
   throw new ApiError('操作无效。')
 }
 
-export async function availableCard(env:Env, order:Order, input:unknown) {
+export async function availableCard(env:Env, order:Pick<Order,'partner_id'>, input:unknown) {
   if (order.partner_id || typeof input !== 'string') throw new ApiError('请输入接码卡密。')
   const code=input.trim().toUpperCase()
   if (!/^(?:SMS|[A-Z0-9]{4})-[A-Z]{2}-[0-9A-F]{32}$/.test(code)) throw new ApiError('接码卡密格式不正确。',409)

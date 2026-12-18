@@ -7,8 +7,8 @@ import type { Env } from '../worker/platform.ts'
 test('card tabs partition banned, revoked and expired cards before pagination', async () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`CREATE TABLE sms_cards(id,prefix,suffix,country,status,state,expires_at,created_at,order_id,ciphertext);
-    CREATE TABLE orders(sms_card_id,sms_card_state);
-    INSERT INTO orders VALUES ('revoked','banned');
+    CREATE TABLE orders(sms_card_id,sms_card_state,id,created_at);
+    INSERT INTO orders VALUES ('revoked','banned','old',0);
     INSERT INTO sms_cards VALUES
       ('normal','A','AA','MX','available','disabled',NULL,1,NULL,'x'),
       ('active','B','BB','GB','locked','enabled',NULL,2,NULL,'x'),

@@ -22,7 +22,7 @@ const filters = [
   ['state','全部管理状态',{enabled:states.enabled,disabled:states.disabled}],
 ] as const
 type Card = {
-  id:string; country:SmsCountry; status:keyof typeof statuses; state:keyof typeof states
+  id:string; country:SmsCountry; status:keyof typeof statuses; usageStatus:keyof typeof statuses; state:keyof typeof states
   revoked:boolean; uses:number; suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
@@ -215,7 +215,7 @@ export function SmsCards({revision}:{revision:number}) {
             <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={pending || inactive || !card.copyable} onClick={()=>copyCards([card])}><Copy size={14}/></Button>
           </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
-          <td>{card.revoked || card.state==='banned' || expired ? '已封禁' : statuses[card.status]}
+          <td>{card.revoked || card.state==='banned' || expired ? '已封禁' : statuses[card.usageStatus ?? card.status]}
             {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
           </td>
           <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={!inactive && enabled}
