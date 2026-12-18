@@ -22,11 +22,11 @@ const filters = [
 ] as const
 type Card = {
   id:string; country:SmsCountry; status:keyof typeof statuses; state:keyof typeof states
-  uses:number; suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
+  revoked:boolean; uses:number; suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
-type Usage = { orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
-type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';card:Card} | {kind:'codes';codes:string[]}
+type Usage = { revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
+type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';cards:Card[]} | {kind:'codes';codes:string[]}
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
 
@@ -50,6 +50,18 @@ export function SmsCards({revision}:{revision:number}) {
   const [modal,setModal] = useState<Modal>()
   const [failure,setFailure] = useState('')
   const [notice,setNotice] = useState('')
+
+  const [selected,setSelected] = useState<string[]>([])
+  useEffect(()=>{ setSelected([]) },[data,page,query])
+  const expiredAt = (c:Card)=>c.expiresAt!==null && c.expiresAt<=Math.max(now,Date.now())
+  const eligible = (c:Card)=>!expiredAt(c) && !c.revoked && c.status!=='used' && c.state!=='banned'
+  const selectable = (data?.cards ?? []).filter(eligible)
+  const chosen = selectable.filter(c=>selected.includes(c.id))
+  const copyable = chosen.filter(c=>c.copyable)
+  const enabledCards = chosen.filter(c=>c.state==='enabled')
+  const disabledCards = chosen.filter(c=>c.state==='disabled')
+  const pending = busy || loading || !!error
+  const allSelected = selectable.length>0 && chosen.length===selectable.length
 
   function open(next?:Modal) {
     setModal(next)
@@ -90,12 +102,12 @@ export function SmsCards({revision}:{revision:number}) {
       setRefresh(v=>v+1)
     })
   }
-  function change(card:Card,state:Card['state']) {
+  function change(cards:Card[],state:Card['state']) {
     void run(async()=>{
-      await api(endpoint,{action:'state',id:card.id,state})
+      await api(endpoint,{action:'state',ids:cards.map(c=>c.id),state})
       open()
-      setNotice(masked(card)+' '+states[state])
-      if (page>1 && data?.cards.length===1 && query.state && query.state!==state) setPage(v=>v-1)
+      setNotice((cards.length===1 ? masked(cards[0]) : cards.length+' 张卡密')+' '+states[state])
+      if (page>1 && data?.cards.length===cards.length && query.state && query.state!==state) setPage(v=>v-1)
       setRefresh(v=>v+1)
     })
   }
@@ -108,10 +120,10 @@ export function SmsCards({revision}:{revision:number}) {
       setFailure('请选中卡密手动复制。')
     }
   }
-  function copyCard(card:Card) {
+  function copyCards(cards:Card[]) {
     void run(async()=>{
-      const {code}=await api<{code:string}>(endpoint,{action:'copy',id:card.id})
-      await copy([code],masked(card)+' ')
+      const {codes}=await api<{codes:string[]}>(endpoint,{action:'copy',ids:cards.map(c=>c.id)})
+      await copy(codes,cards.length===1 ? masked(cards[0])+' ' : cards.length+' 张卡密')
     })
   }
   function history(card:Card) {
@@ -133,34 +145,47 @@ export function SmsCards({revision}:{revision:number}) {
       <Button type="button" variant="ghost" onClick={reset}>重置</Button>
       <Button type="button" disabled={busy} onClick={()=>{setCountry(defaultSmsCountry);open({kind:'generate'})}}>生成卡密</Button>
     </form>
+    {chosen.length>0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b" role="group" aria-label="卡密批量操作">
+      <span className="admin-subtle mr-auto">已选 {chosen.length} 张</span>
+      <Button variant="outline" disabled={pending || !copyable.length} onClick={()=>copyCards(copyable)}>批量复制（{copyable.length}）</Button>
+      <Button variant="outline" disabled={pending || !disabledCards.length} onClick={()=>change(disabledCards,'enabled')}>批量启用（{disabledCards.length}）</Button>
+      <Button variant="outline" disabled={pending || !enabledCards.length} onClick={()=>change(enabledCards,'disabled')}>批量停用（{enabledCards.length}）</Button>
+      <Button variant="outline" className="text-destructive" disabled={pending} onClick={()=>open({kind:'ban',cards:chosen})}>批量封禁（{chosen.length}）</Button>
+      <Button variant="ghost" disabled={busy} onClick={()=>setSelected([])}>取消选择</Button>
+    </div>}
     {!modal && (failure || notice) && <div className="px-5 pt-4">{feedback}</div>}
     {error && <p role="alert" className="admin-error p-5">{error}</p>}
     <div className="admin-table-scroll overflow-auto" aria-busy={loading}>
       <table className="admin-table sms-card-table"><thead><tr>
+        <th><input type="checkbox" aria-label="全选本页可操作卡密" checked={allSelected}
+          ref={node=>{if(node) node.indeterminate=!!chosen.length && !allSelected}}
+          disabled={pending || !selectable.length} onChange={e=>setSelected(e.target.checked ? selectable.map(c=>c.id) : [])}/></th>
         <th>卡密 / 订单号</th><th>国家</th><th>使用状态</th><th>启用</th><th>到期 / 生成时间</th><th>操作</th>
       </tr></thead><tbody>
       {data?.cards.map(card=>{
-        const expired=card.expiresAt!==null && card.expiresAt<=Math.max(now,Date.now())
+        const expired=expiredAt(card)
         const enabled=card.state==='enabled'
-        const inactive=expired || card.status==='used' || card.state==='banned'
+        const inactive=!eligible(card)
         return <tr key={card.id}>
+          <td><input type="checkbox" aria-label={'选择 '+masked(card)} disabled={pending || inactive}
+            checked={!inactive && selected.includes(card.id)} onChange={e=>setSelected(e.target.checked ? [...selected,card.id] : selected.filter(id=>id!==card.id))}/></td>
           <td><div className="flex items-center gap-1"><code>{masked(card)}</code>
-            <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}><Copy size={14}/></Button>
+            <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={pending || inactive || !card.copyable} onClick={()=>copyCards([card])}><Copy size={14}/></Button>
           </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
-          <td>{statuses[card.status]}{card.state==='banned' && ' · 已封禁'}{expired && ' · 已过期'}
+          <td>{card.revoked ? '已作废' : card.state==='banned' ? '已封禁' : expired && card.status!=='used' ? '已过期' : statuses[card.status]}
             {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
           </td>
-          <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={enabled}
-            disabled={busy || loading || inactive || card.status==='locked'} onCheckedChange={value=>change(card,value?'enabled':'disabled')} /></td>
+          <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={!inactive && enabled}
+            disabled={pending || inactive} onCheckedChange={value=>change([card],value?'enabled':'disabled')} /></td>
           <td>{card.expiresAt ? date(card.expiresAt) : '长期有效'}<span className="block mt-1 text-muted-foreground">{date(card.createdAt)}</span></td>
           <td><div className="flex gap-2 items-center">
-            <Button variant="outline" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}>复制卡密</Button>
-            <Button variant="ghost" className="text-destructive disabled:text-muted-foreground" disabled={busy || loading || inactive} onClick={()=>open({kind:'ban',card})}>封禁</Button>
+            <Button variant="outline" disabled={pending || inactive || !card.copyable} onClick={()=>copyCards([card])}>复制卡密</Button>
+            <Button variant="ghost" className="text-destructive disabled:text-muted-foreground" disabled={pending || inactive} onClick={()=>open({kind:'ban',cards:[card]})}>封禁</Button>
           </div></td>
         </tr>
       })}
-      {!data?.cards.length && !error && <tr><td colSpan={6} className="text-center admin-subtle">{loading?'加载中…':'暂无匹配卡密'}</td></tr>}
+      {!data?.cards.length && !error && <tr><td colSpan={7} className="text-center admin-subtle">{loading?'加载中…':'暂无匹配卡密'}</td></tr>}
       </tbody></table>
     </div>
     {data && <div className="admin-pagination"><span>共 {data.total} 条 · 第 {page} / {pages} 页</span><div>
@@ -174,7 +199,7 @@ export function SmsCards({revision}:{revision:number}) {
           <div className="grid gap-3 max-h-[55vh] overflow-y-auto">
             {modal.usage.map((u,i)=><div key={i} className="admin-panel grid gap-2 p-4 text-sm">
               <div className="flex items-center justify-between gap-3"><strong>{countries[u.country]}</strong>
-                <span className="admin-subtle">{u.code ? '已核销' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
+                <span className="admin-subtle">{u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
               <div>手机号　{u.phone || '未取号'}</div>
               <div>验证码　<strong>{u.code || '—'}</strong></div>
               <small className="text-muted-foreground break-all">{u.orderId}</small>
@@ -208,11 +233,11 @@ export function SmsCards({revision}:{revision:number}) {
         </>}
         {modal?.kind==='ban' && <>
           <DialogHeader><DialogTitle>永久封禁卡密？</DialogTitle>
-            <DialogDescription>{masked(modal.card)} 封禁后无法重新启用。{modal.card.status==='locked' && '当前订单可继续使用，退回后不可再次兑换。'}</DialogDescription>
+            <DialogDescription>{modal.cards.length===1 ? masked(modal.cards[0]) : '选中的 '+modal.cards.length+' 张卡密'} 将永久作废，无法恢复。使用中的订单将立即终止。</DialogDescription>
           </DialogHeader>
           {feedback}
           <div className="flex justify-end gap-3"><Button variant="outline" disabled={busy} onClick={()=>open()}>取消</Button>
-            <Button variant="destructive" disabled={busy || (modal.card.expiresAt!==null && modal.card.expiresAt<=Math.max(now,Date.now()))} onClick={()=>change(modal.card,'banned')}>确认封禁</Button></div>
+            <Button variant="destructive" disabled={pending || modal.cards.some(c=>!eligible(c))} onClick={()=>change(modal.cards,'banned')}>确认封禁</Button></div>
         </>}
       </DialogContent>
     </Dialog>

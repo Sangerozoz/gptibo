@@ -3,6 +3,7 @@ import { ApiError, type Env } from './platform.ts'
 
 export type Status = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type Order = {
+  sms_card_state?: 'disabled' | 'enabled' | 'banned' | null
   sms_card_id?: string | null
   demo_country?: 'GB' | 'MX' | null
   demo_claim_until?: number | null; demo_reserved_cost?: number | null; demo_cooldown?: number | null

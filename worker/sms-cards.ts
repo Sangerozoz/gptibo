@@ -53,10 +53,11 @@ async function listCards(request:Request,env:Env) {
   const count=await db.prepare('SELECT COUNT(*) AS n FROM sms_cards'+where).bind(...args).first<{n:number}>()
   const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,state,expires_at AS expiresAt,
       created_at AS createdAt,order_id AS orderId,
-      (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,ciphertext IS NOT NULL AS copyable
+      (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,
+      EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned') AS revoked,ciphertext IS NOT NULL AS copyable
       FROM sms_cards${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`)
-    .bind(...args,pageSize,(page-1)*pageSize).all<{copyable:number}>()
-  return json({cards:rows.results.map(c=>({...c,copyable:!!c.copyable})),total:count?.n??0,page,pageSize})
+    .bind(...args,pageSize,(page-1)*pageSize).all<{copyable:number;revoked:number;status:string;state:string;expiresAt:number|null}>()
+  return json({cards:rows.results.map(c=>({...c,revoked:!!c.revoked,copyable:!!c.copyable && c.status!=='used' && c.state!=='banned' && (c.expiresAt===null || c.expiresAt>Date.now())})),total:count?.n??0,page,pageSize})
 }
 
 export async function smsCards(request: Request, env: Env) {
@@ -88,42 +89,55 @@ export async function smsCards(request: Request, env: Env) {
     return json({codes:cards.map(c=>c.code)})
   }
   const {id,state}=data
-  if (typeof id!=='string') throw new ApiError('卡密编号无效。')
   if (data.action==='history') {
+    if (typeof id!=='string') throw new ApiError('卡密编号无效。')
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
-      p.phone,p.issued_at AS issuedAt,p.demo_code AS code,p.phone=o.sms_phone AS currentPhone
+      o.sms_card_state='banned' AS revoked,p.phone,p.issued_at AS issuedAt,p.demo_code AS code,p.phone=o.sms_phone AS currentPhone
       FROM orders o LEFT JOIN sms_card_phones p ON p.order_id=o.id
       WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
       .bind(id).all()
     await audit('history',id,'查看模拟接码记录').run()
     return json({usage:usage.results})
   }
+  const ids=data.ids===undefined ? [id] : data.ids
+  if (!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||
+      ids.some(v=>typeof v!=='string'||!v||v.length>64)) throw new ApiError('请选择 1 至 100 张不同的卡密。')
+  await sweepDemo(env)
+  const selected=JSON.stringify(ids)
+  const eligible=`id IN (SELECT value FROM json_each(?)) AND state!='banned' AND status!='used'
+    AND (expires_at IS NULL OR expires_at>?)`
+  const changed=()=>new ApiError('部分卡密已失效或状态已变更，请刷新后重新选择。',409)
   if (data.action==='copy') {
-    const row=await db.prepare('SELECT ciphertext,digest FROM sms_cards WHERE id=?').bind(id)
-      .first<{ciphertext:string|null;digest:string}>()
-    if (!row?.ciphertext) throw new ApiError('旧卡未保存密文，无法复制。',409)
     const key=await cardKey(env)
-    let code:string
-    try {
-      const bytes=Uint8Array.from(atob(row.ciphertext),c=>c.charCodeAt(0))
-      const decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:encode.encode(id)},key,bytes.slice(12))
-      code=new TextDecoder().decode(decrypted)
-      if (await hash(code)!==row.digest) throw new Error()
-    } catch { throw new ApiError('卡密解密失败，请检查本地密钥。',409) }
-    await audit('copy',id,'读取完整卡密').run()
-    return json({code})
+    const {results}=await db.prepare(`SELECT id,ciphertext,digest FROM sms_cards WHERE ${eligible} AND ciphertext IS NOT NULL`)
+      .bind(selected,Date.now()).all<{id:string;ciphertext:string;digest:string}>()
+    if (results.length!==ids.length) throw changed()
+    const codes=await Promise.all(ids.map(async cardId=>{
+      const row=results.find(r=>r.id===cardId)!
+      try {
+        const bytes=Uint8Array.from(atob(row.ciphertext),c=>c.charCodeAt(0))
+        const decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:encode.encode(cardId)},key,bytes.slice(12))
+        const code=new TextDecoder().decode(decrypted)
+        if (await hash(code)!==row.digest) throw new Error()
+        return code
+      } catch { throw new ApiError('卡密解密失败，请检查本地密钥。',409) }
+    }))
+    const recorded=await db.prepare(`INSERT INTO admin_audit(id,action,target_id,note,created_at)
+      SELECT ?,'sms-card-copy',?,?,? WHERE (SELECT COUNT(*) FROM sms_cards WHERE ${eligible})=? RETURNING id`)
+      .bind(crypto.randomUUID(),ids[0],selected,Date.now(),selected,Date.now(),ids.length).first()
+    if (!recorded) throw changed()
+    return json(data.ids===undefined ? {code:codes[0]} : {codes})
   }
   if (data.action==='state' && (state==='enabled'||state==='disabled'||state==='banned')) {
     const auditId=crypto.randomUUID()
     await db.batch([
-      db.prepare(`UPDATE sms_cards SET state=? WHERE id=? AND state!='banned' AND state!=?
-        AND (expires_at IS NULL OR expires_at>?)
-        AND (status='available' OR (status='locked' AND ?='banned'))`).bind(state,id,state,now,state),
-      db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-card-state',?,?,? WHERE changes()=1")
-        .bind(auditId,id,state,now)
+      db.prepare(`UPDATE sms_cards SET state=? WHERE id IN (SELECT value FROM json_each(?))
+        AND (SELECT COUNT(*) FROM sms_cards WHERE ${eligible} AND state!=?)=?`)
+        .bind(state,selected,selected,Date.now(),state,ids.length),
+      db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-card-state',?,?,? WHERE changes()=?")
+        .bind(auditId,ids[0],JSON.stringify({state,ids}),now,ids.length)
     ])
-    if (!await db.prepare('SELECT id FROM admin_audit WHERE id=?').bind(auditId).first())
-      throw new ApiError('当前卡密状态不允许此操作，请刷新。',409)
+    if (!await db.prepare('SELECT id FROM admin_audit WHERE id=?').bind(auditId).first()) throw changed()
     return json({ok:true})
   }
   throw new ApiError('操作无效。')

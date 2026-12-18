@@ -84,6 +84,8 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
   const card = order.smsCardStatus === 'locked'
+  if (order.smsCardStatus === 'banned') return <div className="order-service-paused">卡密已永久封禁，接码订单已终止。</div>
+  if (order.smsCardStatus === 'disabled') return <div className="order-service-paused">卡密已停用，接码暂停，订单仍按原时间到期。请联系商家。<Button variant="outline" className="mt-3" onClick={()=>onUpdated?.()}>刷新状态</Button></div>
   if (order.smsCardStatus === 'returned') return <div className="sms-checkout"><div className="result-body">
     <div className="result-icon warning"><TriangleAlert size={30} /></div>
     <h3>订单超时，卡密已退回</h3><p>重新下单时可使用原卡密，国家需保持一致。</p>
