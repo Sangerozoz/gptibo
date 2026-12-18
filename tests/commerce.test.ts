@@ -1,3 +1,4 @@
+import { orderLabel } from '../src/lib/demo-orders.ts'
 import { getOrder } from '../worker/order-state.ts'
 import { demoTransition, sweepDemo } from '../worker/sms-demo.ts'
 import { seedAdminEmailCode } from './admin-email-fixture.ts'
@@ -2510,7 +2511,7 @@ test('Re-enable permits swap; banning reclaims only the current number and rejec
 
 // Each case owns a fresh in-memory database. No provider, production data or real timers.
 type SmsFlow = Awaited<ReturnType<typeof assignedCard>>
-function assertSmsLedger(s:SmsFlow,issued:number,returned:number) {
+function assertSmsLedger(s:Pick<SmsFlow,'db'|'id'>,issued:number,returned:number) {
   const count=(kind:string)=>s.db.prepare('SELECT count(*) n FROM sms_demo_ledger WHERE order_id=? AND kind=?').get(s.id,kind)!.n
   assert.equal(count('issue'),issued)
   assert.equal(count('return'),returned)
@@ -2636,4 +2637,205 @@ test('SMS flow: unrelated buyer cannot view, swap or finish an assigned card',as
     assert.equal((await s.request(url+'/demo-actions',{action,version:2},stranger)).status,404)
   assert.equal((await s.read()).smsPhone,s.first.smsPhone)
   assertSmsLedger(s,1,0)
+})
+
+// Full buyer API flow, without the generic test payment bypass or a provider.
+async function lifecycle(t:import('node:test').TestContext,country='MX') {
+  const external=t.mock.method(globalThis,'fetch',async()=>{ throw Error('Unexpected outbound request') })
+  t.after(()=>assert.equal(external.mock.callCount(),0))
+  const s=await cardStore(country)
+  delete s.env.simulatePaymentForTests
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  s.db.exec('UPDATE sms_demo_rules SET gb_cents=500,mx_cents=600,phone_minutes=3,minutes=10,cooldown=30,swaps=5,issue_hourly=6,cost=1')
+  const create=async()=>{
+    const r=await s.request('/api/orders',{plan:'codex-sms-once',email:'buyer@example.test',expectedPrice:500,key:crypto.randomUUID()},s.buyer)
+    assert.equal(r.status,201)
+    return (await r.json()).order.id as string
+  }
+  const id=await create()
+  const read=async()=> (await (await s.request('/api/orders/'+id,undefined,s.buyer)).json()).order
+  const check=async(version:number,status:string,card:string|undefined,issued:number,returned:number)=>{
+    const o=await read()
+    assert.deepEqual([o.version,o.status,o.smsCardStatus],[version,status,card])
+    const label=status==='pending'?'待付款':status==='cancelled'?'已关闭':status==='success'?'已收到验证码':
+      status==='failed'?'已超时 · 卡密已退回':o.smsPhone?'等待验证码':issued?'号码已回收 · 可换号':'待获取手机号'
+    assert.equal(orderLabel(o),label)
+    const raw=await getOrder(s.env,id)
+    assert.deepEqual([raw.version,raw.status,raw.sms_phone],[version,status,o.smsPhone??null])
+    assert.equal((await s.list())[0].status,card==='returned'||!card?'available':card)
+    assertSmsLedger({db:s.db,id},issued,returned)
+    const net=s.db.prepare("SELECT coalesce(sum(CASE kind WHEN 'issue' THEN amount WHEN 'return' THEN -amount ELSE 0 END),0) n FROM sms_demo_ledger WHERE order_id=?").get(id)!.n
+    assert.equal(net,issued-returned)
+    return o
+  }
+  const step=async(action:string,v:number)=>{
+    const r=await s.act(id,action,v,action==='pay'?s.code:undefined)
+    assert.equal(r.status,200,action)
+    return (await r.json()).order
+  }
+  const start=async()=>{await step('pay',0);return step('acquire-phone',1)}
+  const history=async():Promise<Array<{phone:string;country:string;code:string|null;orderId:string}>>=>{
+    const card=(await s.list())[0]
+    return (await (await s.request('/api/admin/sms-cards',{action:'history',id:card.id},s.admin)).json()).usage
+  }
+  return {...s,id,create,read,check,step,start,history,at:(time:number)=>{assert.ok(time>=now);now=time}}
+}
+
+for (const country of ['MX','GB']) {
+  test('SMS lifecycle: '+country+' unbound checkout through receipt and terminal replay',async t=>{
+    const s=await lifecycle(t,country)
+    const pending=await s.check(0,'pending',undefined,0,0)
+    assert.equal(pending.paymentStatus,'unpaid')
+    assert.equal(pending.smsCountry,undefined)
+    await s.step('pay',0)
+    const paid=await s.check(1,'session','locked',0,0)
+    assert.deepEqual([paid.smsCountry,paid.price,paid.smsPhone,paid.smsClaimUntil-paid.updatedAt],[country,country==='MX'?6:5,undefined,300000])
+    await s.step('acquire-phone',1)
+    const first=await s.check(2,'session','locked',1,0)
+    assert.match(first.smsPhone,country==='MX'?/^\+52 DEMO/:/^\+44 DEMO/)
+    assert.equal(first.smsDemo.phoneExpiresAt-first.updatedAt,180000)
+    assert.equal(first.smsDemo.expiresAt-first.updatedAt,600000)
+    s.at(first.smsDemo.nextSwapAt-1)
+    assert.equal((await s.act(s.id,'replace-demo',2)).status,429)
+    assert.equal((await s.check(2,'session','locked',1,0)).smsPhone,first.smsPhone)
+    s.at(first.smsDemo.nextSwapAt)
+    await s.step('replace-demo',2)
+    const next=await s.check(3,'session','locked',2,1)
+    assert.notEqual(next.smsPhone,first.smsPhone)
+    assert.equal(next.smsDemo.expiresAt,first.smsDemo.expiresAt)
+    assert.equal(next.smsDemo.phoneExpiresAt-first.smsDemo.phoneExpiresAt,30000)
+    assert.equal((await s.act(s.id,'receive-demo',2)).status,409)
+    s.at(next.smsDemo.phoneExpiresAt-1)
+    await s.step('receive-demo',3)
+    const done=await s.check(4,'success','used',2,1)
+    assert.equal(done.smsPhone,next.smsPhone)
+    assert.deepEqual((await s.history()).map(u=>[u.phone,u.country,u.code]),[[next.smsPhone,country,'123456'],[first.smsPhone,country,null]])
+    s.at(next.smsDemo.expiresAt+1)
+    await sweepDemo(s.env)
+    for(const action of ['receive-demo','replace-demo','expire-demo','acquire-phone']) assert.equal((await s.act(s.id,action,4)).status,409)
+    await s.check(4,'success','used',2,1)
+  })
+}
+
+for(const kind of ['missing','empty','malformed','forged','wrong-country']) {
+  test('SMS lifecycle: rejected '+kind+' card leaves checkout retryable',async t=>{
+    const s=await lifecycle(t)
+    const code=({missing:undefined,empty:'',malformed:'invalid',forged:s.code.slice(0,-1)+(s.code.endsWith('0')?'1':'0'),'wrong-country':s.code.replace('-MX-','-GB-')})[kind]
+    assert.ok([400,409].includes((await s.act(s.id,'pay',0,code)).status))
+    for(const action of ['acquire-phone','replace-demo','receive-demo']) assert.equal((await s.act(s.id,action,0)).status,409)
+    assert.equal((await s.check(0,'pending',undefined,0,0)).paymentStatus,'unpaid')
+    await s.start()
+    await s.step('receive-demo',2)
+    await s.check(3,'success','used',1,0)
+  })
+}
+
+for(const offset of [-1,0,1]) {
+  test('SMS lifecycle: first claim at deadline '+offset+'ms',async t=>{
+    const s=await lifecycle(t)
+    const paid=await s.step('pay',0)
+    s.at(paid.smsClaimUntil+offset)
+    await s.act(s.id,'acquire-phone',1)
+    if(offset<0) {
+      const current=await s.check(2,'session','locked',1,0)
+      assert.equal(current.smsDemo.expiresAt-current.updatedAt,600000)
+    } else {
+      await s.check(2,'failed','returned',0,0)
+      // Expired holds may remain in the audit trail but cannot occupy quota.
+      assert.equal(s.db.prepare('SELECT count(*) n FROM risk_spend WHERE order_id=? AND (hold_until IS NULL OR hold_until>?)').get(s.id,Date.now())!.n,0)
+      assert.equal((await s.redeem(await s.create())).status,200)
+    }
+  })
+}
+
+for(const trigger of ['receive-demo','read','sweep']) {
+  test('SMS lifecycle: '+trigger+' at number and order boundaries, reuse returned card',async t=>{
+    const s=await lifecycle(t)
+    let current=await s.start()
+    const end=current.smsDemo.expiresAt
+    for(let i=1;i<=4;i++){
+      const v=2*i
+      assert.equal(current.smsDemo.phoneExpiresAt,Math.min(current.updatedAt+180000,end))
+      s.at(current.smsDemo.phoneExpiresAt)
+      if(trigger==='receive-demo') await s.act(s.id,trigger,v)
+      if(trigger==='read') await s.read()
+      if(trigger==='sweep') await sweepDemo(s.env)
+      await sweepDemo(s.env)
+      const released=await s.check(v+1,i===4?'failed':'session',i===4?'returned':'locked',i,i)
+      assert.equal(released.smsPhone,undefined)
+      assert.equal((await s.act(s.id,'receive-demo',v+1)).status,409)
+      if(i<4){
+        const old=current.smsPhone
+        current=await s.step('replace-demo',v+1)
+        assert.notEqual(current.smsPhone,old)
+        assert.equal(current.smsDemo.expiresAt,end)
+      }
+    }
+    const next=await s.create()
+    assert.equal((await s.redeem(next)).status,200)
+    assert.equal((await s.act(s.id,'replace-demo',9)).status,409)
+    assert.equal((await s.act(next,'acquire-phone',1)).status,200)
+    assert.equal((await s.act(next,'receive-demo',2)).status,200)
+    const usage=await s.history()
+    assert.equal(usage.length,5)
+    assert.deepEqual(usage.filter(u=>u.code).map(u=>[u.orderId,u.code]),[[next,'123456']])
+    assert.equal((await s.read()).smsCardStatus,'returned')
+  })
+}
+
+for(const complete of [true,false]){
+  test('SMS lifecycle: sixth phone, no seventh, '+(complete?'receipt':'timeout'),async t=>{
+    const s=await lifecycle(t)
+    let current=await s.start()
+    const numbers=new Set([current.smsPhone])
+    for(let i=1;i<=5;i++){
+      s.at(current.smsDemo.nextSwapAt)
+      await s.step('replace-demo',i+1)
+      current=await s.check(i+2,'session','locked',i+1,i)
+      numbers.add(current.smsPhone)
+      assert.equal(current.smsDemo.remaining,5-i)
+    }
+    assert.equal(numbers.size,6)
+    s.at(current.smsDemo.nextSwapAt)
+    assert.equal((await s.act(s.id,'replace-demo',7)).status,429)
+    assert.equal((await s.check(7,'session','locked',6,5)).smsPhone,current.smsPhone)
+    if(complete) await s.step('receive-demo',7)
+    else s.at(current.smsDemo.phoneExpiresAt)
+    await s.check(8,complete?'success':'failed',complete?'used':'returned',6,complete?5:6)
+  })
+}
+
+test('SMS lifecycle: double submit every action commits one transition',async t=>{
+  const s=await lifecycle(t)
+  for(const [v,action] of ['pay','acquire-phone','replace-demo','receive-demo'].entries()){
+    if(v===2) s.at((await s.read()).smsDemo.nextSwapAt)
+    const send=()=>s.act(s.id,action,v,action==='pay'?s.code:undefined)
+    const results=await Promise.all([send(),send()])
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409],action)
+    assert.equal((await s.read()).version,v+1)
+  }
+  await s.check(4,'success','used',2,1)
+  assert.equal((await s.history()).length,2)
+})
+
+test('SMS lifecycle: cancelled checkout rejects stale redemption, card remains available',async t=>{
+  const s=await lifecycle(t)
+  await s.step('cancel',0)
+  assert.equal((await s.redeem(s.id)).status,409)
+  await s.check(1,'cancelled',undefined,0,0)
+  assert.equal((await s.redeem(await s.create())).status,200)
+})
+
+test('SMS lifecycle: denied swap keeps existing phone usable through receipt',async t=>{
+  const s=await lifecycle(t)
+  s.db.exec('UPDATE sms_demo_rules SET budget=1')
+  const first=await s.start()
+  s.at(first.smsDemo.nextSwapAt)
+  assert.equal((await s.act(s.id,'replace-demo',2)).status,429)
+  const retained=await s.check(2,'session','locked',1,0)
+  assert.equal(retained.smsPhone,first.smsPhone)
+  assert.equal(retained.smsDemo.phoneExpiresAt,first.smsDemo.phoneExpiresAt)
+  await s.step('receive-demo',2)
+  await s.check(3,'success','used',1,0)
 })
