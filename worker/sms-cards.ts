@@ -91,13 +91,19 @@ export async function smsCards(request: Request, env: Env) {
       throw new ApiError('前缀请留空或输入 4 位字母、数字。')
     const key=await cardKey(env), prefix=data.prefix.toUpperCase()
     await confirmRiskChange(env,data.totp)
+    const trial=data.trial===true
+    if(trial && (count!==1 || country!=='MX' || env.SMS_DEMO_DISABLED!=='true')) throw new ApiError('单次测试仅支持 1 张墨西哥卡密。')
+    if(trial && await db.prepare('SELECT slot FROM local_single_test').first()) throw new ApiError('已生成过本次测试卡，不允许重复授权。',409)
+    const channels=trial ? (await db.prepare("SELECT id FROM api_channels WHERE base='https://5sim.net/v1'").all<{id:string}>()).results : []
+    if(trial && channels.length!==1)throw new ApiError('请先确保只有一个 5SIM 渠道。')
     const cards=await Promise.all(Array.from({length:count},()=>seal(key,country,prefix)))
     await db.batch([
       db.prepare(`INSERT INTO sms_cards(id,digest,suffix,country,created_at,prefix,ciphertext,expires_at)
         SELECT json_extract(value,'$.id'),json_extract(value,'$.digest'),json_extract(value,'$.suffix'),
           ?,?,json_extract(value,'$.prefix'),json_extract(value,'$.ciphertext'),? FROM json_each(?)`)
         .bind(country,now,now+days*86400000,JSON.stringify(cards.map(c=>c.record))),
-      audit('generate',cards[0].record.id,JSON.stringify({count,country,days}))
+      ...(trial?[db.prepare('INSERT INTO local_single_test(slot,card_id,channel_id,updated) VALUES(1,?,?,?)').bind(cards[0].record.id,channels[0].id,now)]:[]),
+      audit('generate',cards[0].record.id,JSON.stringify({count,country,days,trial}))
     ])
     return json({codes:cards.map(c=>c.code)})
   }

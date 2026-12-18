@@ -31,7 +31,7 @@ export function SmsQuote({ id, version }: { id: string; version: number }) {
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          show('公开报价暂不可用，仍可领取测试号码。')
+          show('公开报价暂不可用，请刷新报价。')
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)

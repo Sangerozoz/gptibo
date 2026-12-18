@@ -24,12 +24,13 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
   const isEmail = product.id === 'gemini' || product.id === 'duolingo' || isGmail
   const purchaseNote = store.catalog?.find(p => p.id === plan.id)?.purchase_note
   if (product.id === 'codex-sms') {
+    const singleTest=store.catalog?.find(p=>p.id===plan.id)?.singleTest
     const rules = store.catalog?.find(p => p.id === plan.id)?.smsRules
     const available = onRedeem && plan.enabled && store.checkoutEnabled && store.testingEnabled && rules && ['localhost','127.0.0.1'].includes(location.hostname)
     return <section className="purchase-workspace page-width reveal-in delay-1" aria-label="接码卡密兑换" id="subscriptions">
       <div className="product-area">
         <div className="product-heading"><ProductMark productId={product.id} /><div><h2>{product.name}</h2><p>单次短信接码</p></div></div>
-        <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>输入卡密后自动匹配国家，在订单中获取手机号和验证码。</p></div>
+        {singleTest ? <div className="product-pitch"><h3>墨西哥 · 单次取号测试</h3><p>请使用本地后台生成的测试卡。验证后手动取号，最高扣除 0.5 渠道原币，可在订单内申请退号。</p></div> : <><div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>输入卡密后自动匹配国家，在订单中获取手机号和验证码。</p></div>
         <div className="plan-label"><span>支持国家</span><span>无需手动选择</span></div>
         <div className="sms-countries">
           {smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
@@ -38,13 +39,14 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
             {(['FR','DE','US','BR','IN'] as const).map(code=><span key={code} aria-hidden="true">{smsCountries[code].flag}</span>)}
           </div>
         </div>
-        {rules && <div className="plan-features"><span><Check size={14} />单号 {rules.phoneMinutes} 分钟</span><span><Check size={14} />整单 {rules.minutes} 分钟</span><span><Check size={14} />最多换号 {rules.swaps} 次</span></div>}
+        </>}
+        {!singleTest && rules && <div className="plan-features"><span><Check size={14} />单号 {rules.phoneMinutes} 分钟</span><span><Check size={14} />整单 {rules.minutes} 分钟</span><span><Check size={14} />最多换号 {rules.swaps} 次</span></div>}
         <div className="product-bottom"><ShieldCheck size={15} /><span>订单进度可查</span><button className="text-button" onClick={help}>兑换须知 <ChevronRight size={13} /></button></div>
       </div>
       <aside className="order-summary" aria-label="卡密兑换">
         <div className="summary-title"><h2>卡密兑换</h2><LockKeyhole size={18} /></div>
-        <div className="my-6"><SmsCodeForm redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} /></div>
-        <div className="summary-footnote"><CircleHelp size={15} /><p>第一次使用？<button onClick={onGuide}>看看如何接码</button></p><ArrowDown size={14} /></div>
+        <div className="my-6"><SmsCodeForm singleTest={singleTest} redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} /></div>
+        <div className="summary-footnote"><CircleHelp size={15} /><p>第一次使用？<button onClick={singleTest?help:onGuide}>{singleTest?'查看测试说明':'看看如何接码'}</button></p><ArrowDown size={14} /></div>
       </aside>
     </section>
   }

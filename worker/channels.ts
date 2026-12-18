@@ -168,6 +168,20 @@ export async function channels(request: Request, env: Env) {
     .bind(id)
     .first<Channel>()
   if (!row) throw new ApiError('渠道不存在。', 404)
+  if (
+    env.SMS_DEMO_DISABLED === 'true' &&
+    ['rotate', 'remove'].includes(String(action)) &&
+    (await db
+      .prepare(
+        "SELECT slot FROM local_single_test WHERE channel_id=? AND phase NOT IN ('cancelled','ended')",
+      )
+      .bind(id)
+      .first())
+  )
+    throw new ApiError(
+      '测试卡已绑定此渠道，测试结束前不能更换密钥或移除。',
+      409,
+    )
   if (action === 'remove') {
     await db.prepare('DELETE FROM api_channels WHERE id=?').bind(id).run()
     return json({ ok: true })
@@ -319,4 +333,19 @@ export async function activationReceipt(request: Request, env: Env) {
     expires: order.expires,
     suffix: row.suffix,
   })
+}
+
+export async function singleTestAuth(env: Env, channelId: string) {
+  const row = await env.INTEREST_DB.prepare(
+    'SELECT * FROM api_channels WHERE id=? AND base=?',
+  )
+    .bind(channelId, five)
+    .first<Channel>()
+  if (!row) throw new ApiError('请检查 5SIM 渠道。', 409)
+  return {
+    ...env,
+    FIVESIM_API_TOKEN: await (
+      await vault(env, row.id, five)
+    ).open(row.ciphertext),
+  }
 }

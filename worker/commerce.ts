@@ -1,3 +1,4 @@
+import { singleTest } from './single-test.ts'
 import { quoteSettings, smsQuote } from './sms-quote.ts'
 import { activationReceipt, channels } from "./channels.ts"
 import { availableCard, smsCards } from './sms-cards.ts'
@@ -51,7 +52,8 @@ const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Prom
   contacts.set(owner, settings)
   const [support, fulfillment] = await Promise.all([settings, rechargeSummary(env, o)])
   if (fulfillment) Object.assign(fulfillment, { syncError })
-  return { ...publicOrder(o), smsCardStatus: o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':(o.status==='failed'||o.status==='cancelled')?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
+  const trial=env.SMS_DEMO_DISABLED==='true' && o.sms_card_id ? await env.INTEREST_DB.prepare('SELECT phase FROM local_single_test WHERE card_id=? AND (order_id IS NULL OR order_id=?)').bind(o.sms_card_id,o.id).first<{phase:string}>():null
+  return { ...publicOrder(o), trialPhase:trial?.phase, smsCardStatus: o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':(o.status==='failed'||o.status==='cancelled')?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
 }
 async function orderPartnerSource(env: Env, order: Order): Promise<OrderPartnerSource | null> {
   if (!order.partner_id) return null
@@ -133,7 +135,8 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       // Storefront prices are configured retail prices, independent of supplier latency.
       const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
         ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
-        enabled: plan.enabled && !(smsDemoClosed && plan.id === 'codex-sms-once') && (
+        ...(smsDemoClosed && plan.id==='codex-sms-once'?{singleTest:true}:{}),
+        enabled: plan.enabled && !(smsDemoClosed && plan.id==='codex-sms-once' && (partner || live)) && (
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))
       return json({ ...catalog, ...(partner ? {} : await publicDirectStore(env)), supportContacts: support.contacts, announcement, plans: offers, mode: live ? 'live' : 'demo', checkoutEnabled: testing || live || email || xgiftCheckoutEnabled(env), testingEnabled: testing, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }, 200, { 'Server-Timing': `catalog;dur=${(performance.now() - started).toFixed(1)}` })
@@ -179,7 +182,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
       const email = emailValue(data.email)
       const partner = await resolvePartner(env, data.partner)
-      if (smsDemoClosed && data.plan === 'codex-sms-once') throw new ApiError('本地模拟接码已关闭。',409)
+      if (smsDemoClosed && data.plan === 'codex-sms-once') {
+        await requireAdmin(request,env)
+        if(partner || supplierCheckoutEnabled(env) || !await env.INTEREST_DB.prepare("SELECT slot FROM local_single_test WHERE phase='ready'").first()) throw new ApiError('请先生成墨西哥单次真实测试卡。',409)
+      }
       const country = data.smsCountry
       if (country !== undefined && (country !== 'GB' && country !== 'MX' || data.plan !== 'codex-sms-once' || partner || env.ORDER_TESTING_ENABLED !== 'true')) {
         throw new ApiError('仅支持英国和墨西哥的直营模拟套餐。')
@@ -271,10 +277,18 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
-        if (smsDemoClosed && o.plan === 'codex-sms-once' && !['cancel','expire-demo','cancel-sms','sms-quote'].includes(String(action))) throw new ApiError('模拟取号已关闭，请结束原测试订单。',409)
+        if(smsDemoClosed && o.plan==='codex-sms-once'){
+          if(['trial-buy','trial-check','trial-cancel'].includes(String(action))){
+            await requireAdmin(request,env)
+            return await singleTest(env,o,action,data.confirmed)
+          }
+          if(!['cancel','sms-quote','pay'].includes(String(action)))throw new ApiError('模拟取号已关闭。',409)
+          if(action==='pay')await requireAdmin(request,env)
+        }
         if (localRisk && action==='sms-quote') return await smsQuote(env,o)
         const card = action==='pay' && localRisk && o.plan==='codex-sms-once' && data.cdk!==undefined
           ? await availableCard(env,o,data.cdk) : undefined
+        if(smsDemoClosed && action==='pay' && o.plan==='codex-sms-once' && (!card || !await env.INTEREST_DB.prepare("SELECT slot FROM local_single_test WHERE phase='ready' AND card_id=?").bind(card.id).first()))throw new ApiError('仅支持本次授权的墨西哥测试卡。',409)
         if (action === 'pay' && !card && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
           throw new ApiError('CDK 兑换暂未开放。', 409)
         // New card regions use the base plan's retail price until individually priced.

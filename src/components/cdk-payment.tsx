@@ -17,7 +17,7 @@ export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (co
   </div>
 }
 
-export function SmsCodeForm({ redeem, disabled, label = '确认兑换' }: { redeem: (code: string) => void; disabled?: boolean; label?: string }) {
+export function SmsCodeForm({ redeem, singleTest, disabled, label = '确认兑换' }: { redeem: (code: string) => void; singleTest?: boolean; disabled?: boolean; label?: string }) {
   const [code, setCode] = useState('')
   return <form className="grid gap-4" onSubmit={event => {
     event.preventDefault()
@@ -29,7 +29,7 @@ export function SmsCodeForm({ redeem, disabled, label = '确认兑换' }: { rede
     <div className="field-group">
       <label htmlFor="checkout-code">单次接码卡密</label>
       <Input id="checkout-code" placeholder="请输入接码卡密" autoComplete="off" spellCheck={false} disabled={disabled} value={code} onChange={event => setCode(event.target.value)} required />
-      <p>收到验证码后核销，整单超时未收码可再次使用原卡密。</p>
+      <p>{singleTest?'验卡不扣费。每张测试卡仅可发起一次真实采购。':'收到验证码后核销，整单超时未收码可再次使用原卡密。'}</p>
     </div>
     <Button className="primary-action" type="submit" disabled={disabled || !code.trim()}>{label}</Button>
   </form>

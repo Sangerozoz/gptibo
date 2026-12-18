@@ -3056,3 +3056,49 @@ test('SMS settlement: unconfirmed expiry stays locked until recovery, then settl
   await Promise.all([sweepDemo(s.env),sweepDemo(s.env)])
   await s.check(3,'failed','returned',1,1)
 })
+
+for (const lost of [true,false]) test('Single local trial: provider-confirmed cancellation, lost reply='+lost, async t=>{
+  const s=await localProcurement()
+  s.env.SMS_DEMO_DISABLED='true'
+  s.env.CHANNEL_MASTER_KEY='bb'.repeat(32)
+  const cookie=s.buyer+'; '+s.admin
+  const added=await s.request('/api/admin/channels',{action:'add',base:'https://5sim.net/v1',name:'mock',key:'mock-token'},s.admin)
+  assert.equal(added.status,200)
+  const gen=await s.request('/api/admin/sms-cards',{action:'generate',trial:true,totp:await s.code(),country:'MX',count:1,days:1,prefix:''},s.admin)
+  assert.equal(gen.status,200,await gen.clone().text())
+  const {codes:[cdk]}=await gen.json()
+  const order=await s.request('/api/orders',{email:'user@example.test',plan:'codex-sms-once',expectedPrice:Math.min(...Object.values((await (await s.request('/api/catalog')).json()).plans.find(p=>p.id==='codex-sms-once').smsPrices) as number[]),key:crypto.randomUUID()},cookie)
+  assert.equal(order.status,201,await order.clone().text())
+  const {order:{id}}=await order.json()
+  let purchases=0,cancels=0
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    if(url==='https://5sim.net/v1/user/buy/activation/mexico/any/openai?maxPrice=0.5')purchases++
+    else if(url.endsWith('/cancel/12345')){cancels++;if(lost)throw Error('lost reply')}
+    else assert.ok(url.endsWith('/check/12345'))
+    return Response.json({id:12345,phone:'+521234567890',country:'mexico',product:'openai',price:0.22,expires:'2030-01-01T00:00:00Z',status:cancels?'CANCELED':'PENDING',sms:[]})
+  })
+  const post=(action:string,version:number,confirmed?:number,auth=cookie)=>s.request('/api/orders/'+id+'/demo-actions',{action,version,confirmed,cdk},auth)
+  const pay=await post('pay',0)
+  assert.equal(pay.status,200,await pay.clone().text())
+  assert.equal((await pay.json()).order.trialPhase,'ready')
+  assert.notEqual((await post('trial-buy',1,0.5,s.buyer)).status,200)
+  assert.notEqual((await post('trial-buy',1,1)).status,200)
+  assert.equal(purchases,0)
+  const buy=await post('trial-buy',1,0.5)
+  assert.equal(buy.status,200,await buy.clone().text())
+  assert.equal((await buy.json()).phone,'+521234567890')
+  assert.notEqual((await post('trial-buy',2,0.5)).status,200)
+  assert.equal(purchases,1)
+  assert.notEqual((await post('trial-cancel',2,999)).status,200)
+  assert.equal(cancels,0)
+  const cancel=await post('trial-cancel',2,12345)
+  if(lost){
+    assert.notEqual(cancel.status,200)
+    assert.equal(s.db.prepare('SELECT status FROM orders WHERE id=?').get(id)!.status,'session')
+  }
+  const read=lost?await post('trial-check',2):cancel
+  assert.equal(read.status,200,await read.clone().text())
+  assert.equal((await read.json()).phase,'cancelled')
+  assert.equal(s.db.prepare('SELECT status FROM orders WHERE id=?').get(id)!.status,'cancelled')
+  assert.equal(cancels,1)
+})

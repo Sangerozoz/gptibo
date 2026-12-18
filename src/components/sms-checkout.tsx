@@ -1,3 +1,4 @@
+import { SingleTest } from './single-test'
 import { SmsQuote } from './sms-quote'
 import { countryLabel, smsCountries, type SmsCountry } from '@/lib/sms-country'
 import { CdkPayment } from './cdk-payment'
@@ -86,6 +87,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   const [outcome, setOutcome] = useState('success')
   const [optionsOpen, setOptionsOpen] = useState(false)
   if (!order) return null
+  if (order.trialPhase && (order.status==='session'||['cancelled','ended'].includes(order.trialPhase))) return <SingleTest order={order} onUpdated={onUpdated} />
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
   const paused = order.smsCardStatus === 'disabled'

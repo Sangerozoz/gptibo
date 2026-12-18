@@ -22,10 +22,13 @@ export type OrderStatus = 'pending' | 'session' | 'processing' | 'success' | 'fa
 export type DemoOrder = { id: string; plan: PlanId; price: number; createdAt: number; status: OrderStatus; startedAt?: number; outcome?: 'success' | 'failed'; smsPhone?: string; customerEmail?: string | null; refundedCents?: number; platformStatus?: PlatformOrderStatus | null; refundHold?: boolean; redemptionBlocked?: boolean }
 export type OrderAction = 'cancel-sms' | 'expire-demo' | 'receive-demo' | 'replace-demo' | 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
 export const ORDER_LABELS: Record<OrderStatus, string> = { pending: '待付款', session: '待提交凭据', processing: '充值中', success: '已完成', failed: '需重新提交', cancelled: '已关闭' }
-export function orderLabel(order: DemoOrder & { smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
+export function orderLabel(order: DemoOrder & { trialPhase?: string; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
   const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))
   if (refundLabel) return refundLabel
   if (order.smsCardStatus === 'banned') return '卡密已封禁'
+  if (order.trialPhase==='cancelled') return '5SIM 已取消'
+  if (order.trialPhase==='ended') return '上游订单已结束'
+  if (order.status==='session' && order.trialPhase && order.trialPhase!=='ready') return order.trialPhase==='active'?'真实号码 · 查看订单':'待核对上游状态'
   if (order.smsCardStatus === 'disabled') return order.smsPhone ? '等待验证码 · 不可换号' : '卡密已停用'
   if (order.smsCardStatus === 'returned') return order.status==='cancelled' ? '已取消 · 卡密已退回' : '已超时 · 卡密已退回'
   if (order.smsClaimUntil && order.status === 'failed' && !order.smsDemo) return order.refundHold ? '领取超时 · 待退款' : '领取已超时'

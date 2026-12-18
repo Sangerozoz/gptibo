@@ -5,7 +5,7 @@ export class RequestError extends Error {
 }
 export async function api<T>(path: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const admin = path.startsWith('/api/admin/')
-  const supplierOperation = data !== undefined && (path === '/api/orders' || /^\/api\/partner\/domains\/[^/]+\/payment$/.test(path) || /^\/api\/admin\/orders\/[^/]+\/(platform-status|recharge-retry)$/.test(path) || /^\/api\/orders\/[^/]+\/fulfillment$/.test(path) || /^\/api\/admin\/refunds\/[^/]+$/.test(path))
+  const supplierOperation = data !== undefined && (path.endsWith('/demo-actions') || path === '/api/orders' || /^\/api\/partner\/domains\/[^/]+\/payment$/.test(path) || /^\/api\/admin\/orders\/[^/]+\/(platform-status|recharge-retry)$/.test(path) || /^\/api\/orders\/[^/]+\/fulfillment$/.test(path) || /^\/api\/admin\/refunds\/[^/]+$/.test(path))
   const timeout = AbortSignal.timeout(/\/session-precheck$/.test(path) || /\/recharge-retry$/.test(path) ? 65000 : supplierOperation ? 50000 : path === '/api/orders/xgift/eligibility' ? 35000 : 15000)
   const headers: Record<string, string> = data === undefined ? {} : { 'Content-Type': 'application/json' }
   if (typeof location !== 'undefined' && (path.startsWith('/api/orders') || path.startsWith('/api/catalog'))) Object.assign(headers, storefrontScopeHeaders())
@@ -32,4 +32,4 @@ export async function api<T>(path: string, data?: unknown, signal?: AbortSignal)
   return result as T
 }
 export const errorMessage = (e: unknown) => e instanceof RequestError ? e.message : '网络暂时不可用，请稍后重试。'
-export type CatalogPlan = { gb_cents?: number | null; mx_cents?: number | null; smsRules?: { phoneMinutes: number; minutes: number; swaps: number }; smsPrices?: { GB: number; MX: number }; has_coupons?: boolean; supports_warranty?: boolean; partner_enabled?: number; purchase_note?: string; delivery_instructions?: string; display_label?: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
+export type CatalogPlan = { singleTest?: boolean; gb_cents?: number | null; mx_cents?: number | null; smsRules?: { phoneMinutes: number; minutes: number; swaps: number }; smsPrices?: { GB: number; MX: number }; has_coupons?: boolean; supports_warranty?: boolean; partner_enabled?: number; purchase_note?: string; delivery_instructions?: string; display_label?: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
