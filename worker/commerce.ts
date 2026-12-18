@@ -1,3 +1,4 @@
+import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
 import { resendConfigured, resendStatus } from './resend-status.ts'
 import { blocked, creationGuard, creationArgs, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
 import { isDeliverySupplierPlan } from './delivery_supplier/client.ts'
@@ -69,6 +70,7 @@ function requiredNote(data: Record<string, unknown>) {
 export async function commerce(request: Request, env: Env): Promise<Response> {
   try {
     const url = new URL(request.url); const path = url.pathname; const method = request.method
+    const localRisk = env.ORDER_TESTING_ENABLED === 'true' && ['127.0.0.1','localhost'].includes(url.hostname)
     const auth = await authRoute(request, env, path)
     if (auth) return auth
     if (path.startsWith('/api/direct-media/')) return await directMediaRoute(request, env, path)
@@ -79,6 +81,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
     if (path.startsWith('/api/partner/')) return await partnerRoutes(request, env, url)
     if (path.startsWith('/api/admin/')) {
       await requireAdmin(request, env)
+      if (path === '/api/admin/procurement-risk') {
+        if (!localRisk) throw new ApiError('功能未开放。',404)
+        return await riskAdmin(request,env)
+      }
       if (path.startsWith('/api/admin/xgift/')) return await xgiftAdmin(request, env, url)
       if (path === '/api/admin/account_supplier' || path.startsWith('/api/admin/account_supplier/')) return await gmailProductsRoute(request, env, url)
       if (path === '/api/admin/recharge-reminders/preview') return await rechargeReminderPreview(request, env)
@@ -254,6 +260,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         }
         if (action === 'pay' && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
           throw new ApiError('CDK 兑换暂未开放。', 409)
+        if (localRisk && action === 'pay') await checkDemoBudget(env,o)
+        if (localRisk && action === 'retry' && await env.INTEREST_DB.prepare('SELECT 1 FROM risk_quotes WHERE id=?').bind(o.id).first())
+          throw new ApiError('该采购已结束，不可重复执行。',409)
         if (action === 'pay' && o.plan === 'codex-sms-once') {
           return json({ order: await customerOrder(env,await reserveDemoPayment(env,o)) })
         }
@@ -274,6 +283,8 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
     }
     throw new ApiError('未找到接口或请求方法不支持。', 404)
   } catch (e) {
+    if (e instanceof Error && /risk_capacity|risk_quote/.test(e.message))
+      return json({error:'采购已暂停、额度不足或报价已变化，本次操作未扣款。'},409)
     if (e instanceof RechargeError) return json({ error: e.message, code: e.code, retryable: e.retryable, retryAfter: e.retryAfter }, e.status, e.retryAfter === null ? {} : { 'Retry-After': String(e.retryAfter) })
     return json({ error: e instanceof ApiError ? e.message : '服务暂时不可用，请稍后重试。' }, e instanceof ApiError ? e.status : 503)
   }

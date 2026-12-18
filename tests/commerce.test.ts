@@ -13,7 +13,7 @@ import { emptyAnnouncement } from '../shared/announcements.ts'
 import { provisionPartner } from '../worker/partner-provision.ts'
 
 const credential = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
-async function setup(production = false) {
+async function setup(production = false, base = 'https://shop.example.invalid') {
   const db = new DatabaseSync(':memory:')
   for (const file of readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql') && (!production || Number(f.slice(0,4)) <= 48)).sort()) db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
   if (production) db.exec(readFileSync(new URL('../production-migrations/0056_showcase_catalog.sql', import.meta.url),'utf8'))
@@ -37,7 +37,7 @@ async function setup(production = false) {
       },
     },
   }
-  const request = (path: string, data?: unknown, cookie = '', origin = 'https://shop.example.invalid') => worker.fetch(new Request('https://shop.example.invalid' + path, { method: data === undefined ? 'GET' : 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: data === undefined ? undefined : JSON.stringify(data) }), env)
+  const request = (path: string, data?: unknown, cookie = '', origin = base) => worker.fetch(new Request(base + path, { method: data === undefined ? 'GET' : 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: data === undefined ? undefined : JSON.stringify(data) }), env)
   const buyer = async () => (await request('/api/orders/client', {})).headers.get('Set-Cookie')!.split(';')[0]
   const login = async () => {
     const response = await request('/api/admin/login', { username: 'tester', code: await totpCode(credential), ...await seedAdminEmailCode(db, env) })
@@ -2141,4 +2141,89 @@ test('Production admin config renders login mail before submitting to a stubbed 
   assert.equal(retry.status,429)
   assert.match(await retry.text(),/秒/)
   assert.equal(count,1)
+})
+
+async function localProcurement() {
+  const s = await setup(false,'https://127.0.0.1:8796')
+  const buyer = await s.buyer()
+  const admin = await s.login()
+  const risk = (data?:unknown) => s.request('/api/admin/procurement-risk',data,admin)
+  const state = async () => (await risk()).json()
+  const pay = (id:string) => s.request('/api/orders/'+id+'/demo-actions',{action:'pay',version:0},buyer)
+  const code = () => totpCode(credential, Math.floor(Date.now()/30000)+1)
+  const charge = () => s.create(buyer)
+  const sms = () => s.create(buyer,'codex-sms-once',1000)
+  return {...s,buyer,admin,risk,state,pay,charge,sms,code}
+}
+
+test('Local risk: concurrent quota, replay, windows, independent supplier and stop',async()=>{
+  const s=await localProcurement()
+  const rule=(await s.state()).suppliers.find(p=>p.id==='recharge')
+  assert.deepEqual([rule.limit,rule.hour,rule.day,rule.maxFailures],[500000,2000000,5000000,5])
+  const save={...rule,action:'save',limit:12500,hour:12500,day:25000}
+  assert.equal((await s.risk(save)).status,403)
+  assert.equal((await s.risk({...save,code:await s.code()})).status,200)
+  const orders = [await s.charge(),await s.charge()]
+  const paid = await Promise.all(orders.map(o=>s.pay(o.id)))
+  assert.deepEqual(paid.map(r=>r.status).sort(),[200,409])
+  const i=paid.findIndex(r=>r.status===200)
+  assert.equal((await s.pay(orders[i].id)).status,409)
+  assert.equal(s.db.prepare("SELECT count(*) n FROM orders WHERE payment_status='unpaid'").get()!.n,1)
+  assert.equal((await s.state()).suppliers.find(p=>p.id==='recharge').hourUsed,12500)
+  assert.equal((await s.pay((await s.sms()).id)).status,200)
+  s.db.exec("UPDATE risk_spend SET ts=ts-3600001 WHERE supplier='recharge'")
+  assert.equal((await s.pay(orders[1-i].id)).status,200)
+  s.db.exec("UPDATE risk_spend SET ts=ts-3600001 WHERE supplier='recharge'")
+  const third=await s.charge()
+  assert.equal((await s.pay(third.id)).status,409)
+  s.db.exec("UPDATE risk_spend SET ts=ts-86400000 WHERE supplier='recharge'")
+  assert.equal((await s.pay(third.id)).status,200)
+  assert.equal((await s.risk({action:'stop'})).status,200)
+  assert.throws(()=>s.db.prepare("UPDATE orders SET status='processing' WHERE id=?").run(third.id),/risk_capacity/)
+  assert.equal((await s.pay((await s.sms()).id)).status,409)
+  assert.equal((await s.risk({action:'resume',code:await s.code()})).status,403)
+})
+
+test('Local risk: manual review does not bypass hard caps or permit duplicate pay',async()=>{
+  const s=await localProcurement()
+  s.db.exec("UPDATE risk_suppliers SET threshold=100 WHERE id='recharge'")
+  const {id}=await s.charge()
+  assert.equal((await s.pay(id)).status,409)
+  assert.equal((await s.state()).pending[0].id,id)
+  assert.equal((await s.risk({action:'approve',id,code:await s.code()})).status,200)
+  s.db.exec("UPDATE risk_suppliers SET per_order=100 WHERE id='recharge'")
+  assert.equal((await s.pay(id)).status,409)
+  s.db.exec("UPDATE risk_suppliers SET per_order=500000 WHERE id='recharge'")
+  const replies=await Promise.all([s.pay(id),s.pay(id)])
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  assert.equal(s.db.prepare('SELECT count(*) n FROM risk_spend').get()!.n,1)
+})
+
+test('Local risk: first phone reservation converts once, unclaimed budget expires',async()=>{
+  const s=await localProcurement()
+  const {id}=await s.sms()
+  assert.equal((await s.pay(id)).status,200)
+  const used=async()=> (await s.state()).suppliers.find(p=>p.id==='fivesim').hourUsed
+  assert.equal(await used(),100)
+  const claim=await s.request('/api/orders/'+id+'/demo-actions',{action:'acquire-phone',version:1},s.buyer)
+  assert.equal(claim.status,200)
+  assert.equal(await used(),100)
+  assert.equal((await s.pay((await s.sms()).id)).status,200)
+  assert.equal(await used(),200)
+  s.db.exec('UPDATE risk_spend SET hold_until=1 WHERE hold_until IS NOT NULL')
+  assert.equal(await used(),100)
+})
+
+test('Local risk: failed procurement stops its own supplier, no charge after stop',async()=>{
+  const s=await localProcurement()
+  for (let n=0;n<5;n++){
+    const {id}=await s.charge()
+    assert.equal((await s.pay(id)).status,200)
+    s.db.prepare("UPDATE orders SET status='failed' WHERE id=?").run(id)
+  }
+  const rule=(await s.state()).suppliers.find(p=>p.id==='recharge')
+  assert.equal(rule.paused,true)
+  assert.equal(rule.failures,5)
+  assert.equal((await s.pay((await s.charge()).id)).status,409)
+  assert.equal((await s.pay((await s.sms()).id)).status,200)
 })

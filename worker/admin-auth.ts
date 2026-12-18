@@ -104,3 +104,16 @@ export async function authRoute(request: Request, env: Env, path: string) {
   }
   return null
 }
+
+// A login code cannot also authorize a funds-policy change in the same time step.
+export async function confirmRiskChange(env: Env, code: unknown) {
+  const now = Date.now()
+  const version = await credentialVersion(env)
+  await reserveAttempt(env, await hash('risk-change:' + version), now, 8)
+  const step = await verifyTotp(env.ADMIN_TOTP_SECRET!, code, now)
+  if (step === null) throw new ApiError('验证器动态码错误。',403)
+  const claim = await env.INTEREST_DB.prepare(
+    'INSERT INTO admin_totp_usage(credential_version,last_step,login_token) VALUES(?,?,NULL) ON CONFLICT(credential_version) DO UPDATE SET last_step=excluded.last_step,login_token=NULL WHERE admin_totp_usage.last_step<excluded.last_step RETURNING last_step'
+  ).bind(version,step).first()
+  if (!claim) throw new ApiError('动态码已使用，请等待下一组。',403)
+}
