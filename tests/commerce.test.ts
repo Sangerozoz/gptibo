@@ -2676,7 +2676,7 @@ async function lifecycle(t:import('node:test').TestContext,country='MX') {
     return (await r.json()).order
   }
   const start=async()=>{await step('pay',0);return step('acquire-phone',1)}
-  const history=async():Promise<Array<{phone:string;country:string;code:string|null;orderId:string;phoneBanned:number}>>=>{
+  const history=async():Promise<Array<{phone:string;country:string;code:string|null;orderId:string;phoneBanned:number;settlement:string;purchaseId:string}>>=>{
     const card=(await s.list())[0]
     return (await (await s.request('/api/admin/sms-cards',{action:'history',id:card.id},s.admin)).json()).usage
   }
@@ -2894,4 +2894,165 @@ test('SMS cancellation: concurrent receipt and cancellation have exactly one win
   assert.equal((await s.read()).status,received?'success':'cancelled')
   assert.equal((await s.list())[0].status,received?'used':'available')
   assertSmsLedger(s,1,received?0:1)
+})
+
+// All supplier events below are injected into the isolated SQLite simulator.
+// No buyer endpoint can set the response mode, amount or receipt timestamp.
+async function settlementFixture(t:import('node:test').TestContext) {
+  const s=await lifecycle(t)
+  const first=await s.start()
+  const purchase=()=>s.db.prepare("SELECT * FROM sms_demo_purchases WHERE order_id=? AND state='active'").get(s.id)!
+  const issue=purchase().issue_id as string
+  const mode=(value:string)=>s.db.prepare('UPDATE sms_demo_purchases SET refund_mode=? WHERE issue_id=?').run(value,issue)
+  const receipt=(ref:string,amount:number,result='confirmed')=>s.db.prepare('INSERT OR IGNORE INTO sms_demo_refund_receipts VALUES(?,?,?,?,?)').run(ref,issue,amount,result,Date.now())
+  const stats=async()=> (await s.request(rulesEndpoint,undefined,s.admin)).json()
+  return {...s,first,issue,mode,receipt,stats,purchase}
+}
+
+for(const operation of ['acquire-phone','replace-demo']){
+  test('SMS settlement: lost database acknowledgement after '+operation+' recovers exact purchase',async t=>{
+    const s=await lifecycle(t)
+    await s.step('pay',0)
+    const swap=operation==='replace-demo'
+    if(swap) s.at((await s.step('acquire-phone',1)).smsDemo.nextSwapAt)
+    const db=s.env.INTEREST_DB
+    const batch=db.batch.bind(db)
+    let lost=false
+    db.batch=async statements=>{
+      const result=await batch(statements)
+      if(!lost && s.db.prepare("SELECT 1 FROM sms_demo_purchases WHERE order_version=?").get(swap?3:2)) {
+        lost=true
+        throw new Error('simulated timeout after commit')
+      }
+      return result
+    }
+    const version=swap?2:1
+    const order=await s.step(operation,version)
+    assert.ok(lost)
+    assert.equal((await s.act(s.id,operation,version)).status,409)
+    assert.equal((await s.read()).smsPhone,order.smsPhone)
+    assertSmsLedger(s,version,version-1)
+    assert.equal(s.db.prepare('SELECT count(*) n FROM sms_demo_purchases').get()!.n,version)
+  })
+}
+
+test('SMS settlement: delayed, mismatched, duplicate and out-of-order refund receipts',async t=>{
+  const s=await settlementFixture(t)
+  s.mode('deferred')
+  await s.step('cancel-sms',2)
+  assertSmsLedger(s,1,0)
+  const pending=await s.stats()
+  assert.deepEqual([pending.pendingReturns,pending.outstandingAmount,pending.returnedAmount,pending.netCost],[1,1,0,1])
+  s.receipt('wrong',2)
+  assert.equal((await s.stats()).disputedReturns,1)
+  assertSmsLedger(s,1,0)
+  s.receipt('correct',1)
+  s.receipt('correct',1)
+  s.receipt('duplicate',1)
+  s.receipt('late',0,'rejected')
+  const done=await s.stats()
+  assert.deepEqual([done.outstandingAmount,done.disputedReturns,done.returnedAmount,done.netCost],[0,0,1,0])
+  assertSmsLedger(s,1,1)
+})
+
+test('SMS settlement: rejected swap refund belongs only to that allocation',async t=>{
+  const s=await settlementFixture(t)
+  s.mode('rejected')
+  s.at(s.first.smsDemo.nextSwapAt)
+  await s.step('replace-demo',2)
+  const second=s.purchase().issue_id
+  assert.notEqual(second,s.issue)
+  await s.step('receive-demo',3)
+  assertSmsLedger(s,2,0)
+  const data=await s.stats()
+  assert.deepEqual([data.disputedReturns,data.netCost],[1,2])
+  s.receipt('late-credit',1)
+  assertSmsLedger(s,2,1)
+  assert.equal(s.db.prepare('SELECT state FROM sms_demo_purchases WHERE issue_id=?').get(second)!.state,'consumed')
+})
+
+for(const action of ['cancel-sms','replace-demo','timeout']){
+  test('SMS settlement: SMS present at final supplier check beats '+action,async t=>{
+    const s=await settlementFixture(t)
+    s.at(action==='timeout'?s.first.smsDemo.phoneExpiresAt:s.first.smsDemo.nextSwapAt)
+    const db=s.env.INTEREST_DB
+    const batch=db.batch.bind(db)
+    let injected=false
+    db.batch=async statements=>{
+      if(!injected) {
+        injected=true
+        s.db.prepare('UPDATE sms_demo_purchases SET received_at=? WHERE issue_id=?').run(Date.now()-1,s.issue)
+      }
+      return batch(statements)
+    }
+    if(action==='timeout') await sweepDemo(s.env)
+    else assert.equal((await s.step(action,2)).status,'success')
+    assert.ok(injected)
+    await s.check(3,'success','used',1,0)
+    assert.equal((await s.history())[0].code,'123456')
+    s.receipt('spurious',1)
+    assertSmsLedger(s,1,0)
+  })
+}
+
+test('SMS settlement: uncertain close holds card and prevents a replacement purchase',async t=>{
+  const s=await settlementFixture(t)
+  s.at(s.first.smsDemo.nextSwapAt)
+  s.db.prepare('UPDATE sms_demo_purchases SET close_unknown=1 WHERE issue_id=?').run(s.issue)
+  for(const action of ['cancel-sms','replace-demo']) assert.equal((await s.act(s.id,action,2)).status,409)
+  assert.equal((await s.check(2,'session','locked',1,0)).smsPhone,s.first.smsPhone)
+  assert.equal((await s.stats()).uncertainClosures,1)
+  await s.step('receive-demo',2)
+  await s.check(3,'success','used',1,0)
+})
+
+test('SMS settlement: admin ban cannot invent an unconfirmed refund',async t=>{
+  const s=await settlementFixture(t)
+  s.mode('deferred')
+  const id=(await s.list())[0].id
+  assert.equal((await s.request('/api/admin/sms-cards',{action:'state',id,state:'banned'},s.admin)).status,200)
+  assertSmsLedger(s,1,0)
+  s.receipt('credit',1)
+  assertSmsLedger(s,1,1)
+  assert.equal((await s.list())[0].state,'banned')
+})
+
+test('SMS settlement: failed replacement rolls back old release and its refund',async t=>{
+  const s=await settlementFixture(t)
+  s.at(s.first.smsDemo.nextSwapAt)
+  s.db.exec("CREATE TRIGGER fail_new_issue BEFORE INSERT ON sms_demo_ledger WHEN NEW.kind='issue' BEGIN SELECT RAISE(ABORT,'fixture outage'); END")
+  await assert.rejects(demoTransition(s.env,await getOrder(s.env,s.id),'replace-demo'),/fixture outage/)
+  assert.equal(s.purchase().issue_id,s.issue)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM sms_demo_refund_receipts').get()!.n,0)
+  assert.equal((await s.check(2,'session','locked',1,0)).smsPhone,s.first.smsPhone)
+  s.db.exec('DROP TRIGGER fail_new_issue')
+  await s.step('replace-demo',2)
+  assertSmsLedger(s,2,1)
+})
+
+test('SMS settlement: late SMS from previous allocation cannot complete the new one',async t=>{
+  const s=await settlementFixture(t)
+  s.mode('deferred')
+  s.at(s.first.smsDemo.nextSwapAt)
+  const next=await s.step('replace-demo',2)
+  s.db.prepare('UPDATE sms_demo_purchases SET received_at=? WHERE issue_id=?').run(Date.now(),s.issue)
+  await s.step('cancel-sms',3)
+  assert.equal((await s.read()).status,'cancelled')
+  const [latest,older]=await s.history()
+  assert.deepEqual([latest.phone,latest.settlement,older.purchaseId,older.settlement],[next.smsPhone,'confirmed',s.issue,'pending'])
+  assertSmsLedger(s,2,1)
+  s.receipt('refund-previous',1)
+  assertSmsLedger(s,2,2)
+})
+
+test('SMS settlement: unconfirmed expiry stays locked until recovery, then settles once',async t=>{
+  const s=await settlementFixture(t)
+  s.db.exec('UPDATE sms_demo_purchases SET close_unknown=1')
+  s.at(s.first.smsDemo.expiresAt)
+  await sweepDemo(s.env)
+  assert.equal((await s.read()).smsCardStatus,'locked')
+  assertSmsLedger(s,1,0)
+  s.db.exec('UPDATE sms_demo_purchases SET close_unknown=0')
+  await Promise.all([sweepDemo(s.env),sweepDemo(s.env)])
+  await s.check(3,'failed','returned',1,1)
 })

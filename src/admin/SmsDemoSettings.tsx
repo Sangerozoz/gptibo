@@ -21,6 +21,7 @@ const fields = [
 
 type Settings = Record<typeof fields[number][0], number> & {
   gbCents: number; mxCents: number
+  pendingReturns: number; disputedReturns: number; outstandingAmount: number; uncertainClosures: number
   salesCents: number; grossProfitCents: number
   version: number; reserved: number; spent: number; returnedAmount: number; netCost: number; paused: boolean; refunds: number; returns: number; blocked: number
 }
@@ -65,6 +66,8 @@ export function SmsDemoOverview({ revision }: { revision: number }) {
       <div><dt>净成本</dt><dd>¥{data.netCost}</dd></div>
       <div title="销售额减去今日净成本"><dt>毛利润</dt><dd data-loss={data.grossProfitCents < 0}>{yuan.format(data.grossProfitCents / 100)}</dd></div>
     </dl>
+    {data.outstandingAmount > 0 && <p className="admin-subtle">供应商退回待确认 {data.pendingReturns} 笔 · 异常 {data.disputedReturns} 笔 · 共 {yuan.format(data.outstandingAmount)}，尚未冲减成本</p>}
+    {data.uncertainClosures > 0 && <p className="admin-error">号码回收待确认 {data.uncertainClosures} 笔</p>}
     {data.paused && <p className="admin-error" role="alert">预算不足，已暂停新订单</p>}
     {data.refunds > 0 && <p className="admin-subtle">待处理退款 {data.refunds} 笔</p>}
   </section>

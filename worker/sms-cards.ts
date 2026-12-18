@@ -93,8 +93,10 @@ export async function smsCards(request: Request, env: Env) {
   if (data.action==='history') {
     if (typeof id!=='string') throw new ApiError('卡密编号无效。')
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
+      a.issue_id AS purchaseId,a.amount AS purchaseAmount,a.state AS settlement,a.close_unknown AS closeUnknown,
       o.sms_card_state='banned' AS revoked,p.phone,(o.status='cancelled' AND p.phone=o.demo_last_phone) AS phoneBanned,p.issued_at AS issuedAt,p.demo_code AS code,p.phone=o.sms_phone AS currentPhone
       FROM orders o LEFT JOIN sms_card_phones p ON p.order_id=o.id
+      LEFT JOIN sms_demo_purchases a ON a.order_id=p.order_id AND a.phone=p.phone AND a.order_version=p.seq
       WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
       .bind(id).all()
     await audit('history',id,'查看模拟接码记录').run()

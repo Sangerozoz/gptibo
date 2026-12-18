@@ -47,6 +47,10 @@ export async function demoSettings(request: Request, env: Env) {
         AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id=o.id AND e.to_status='success'
           AND e.from_status IS NOT 'success' AND e.created_at>=?)) AS salesCents,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='return') AS returns,
+    (SELECT count(*) FROM sms_demo_purchases WHERE state='pending') AS pendingReturns,
+    (SELECT count(*) FROM sms_demo_purchases WHERE state IN ('rejected','mismatch')) AS disputedReturns,
+    (SELECT COALESCE(sum(amount),0) FROM sms_demo_purchases WHERE state IN ('pending','rejected','mismatch')) AS outstandingAmount,
+    (SELECT count(*) FROM sms_demo_purchases WHERE state='active' AND close_unknown=1) AS uncertainClosures,
     (SELECT count(*) FROM sms_demo_ledger WHERE kind='blocked' AND ts>=?) AS blocked,
     (SELECT count(*) FROM refund_cases WHERE request_key LIKE 'demo-expiry-%' AND status IN ('pending','approved')) AS refunds
     FROM sms_demo_rules WHERE id=1`).bind(start,Date.now(),start,start,start).first<Rules & {reserved:number; spent:number; returnedAmount:number; salesCents:number}>()
@@ -126,6 +130,10 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const event = crypto.randomUUID()
   const caseId = crypto.randomUUID()
   const base = " WHERE id=? AND version=? AND status='session' AND mode='demo' AND payment_status='simulated'"
+  // Never replace or release an allocation until the simulated supplier confirms closure.
+  const closing = o.sms_phone && (swap || expiry)
+  const closeGuard = closing ? ` AND EXISTS(SELECT 1 FROM sms_demo_purchases p
+    WHERE p.order_id=orders.id AND p.phone=orders.sms_phone AND p.state='active' AND p.close_unknown=0)` : ''
   const active = base + ' AND refund_hold=0 AND redemption_blocked=0 AND refunded_cents<price_cents'
   const suffix = Number((o.demo_last_phone ?? o.sms_phone ?? '46').slice(-2))
   // A returned card must never be assigned its cancelled fixture again.
@@ -137,7 +145,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
     : (o.demo_country ? smsCountries[o.demo_country].dial + ' DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
     ? db.prepare(`UPDATE orders SET status=${releaseOnly && o.sms_card_id ? "CASE WHEN sms_card_state='disabled' THEN 'failed' ELSE ? END" : '?'},sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
-       ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(cancel?'cancelled':releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
+       ${base}${closeGuard} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(cancel?'cancelled':releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
     : receive
     ? db.prepare(`UPDATE orders SET status='success',version=version+1,updated_at=?,last_event_id=?
        ${active} AND demo_until>? AND demo_phone_until>?`).bind(now,event,o.id,o.version,now,now)
@@ -150,7 +158,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
         demo_next=?+1000*COALESCE(demo_cooldown,(SELECT cooldown FROM sms_demo_rules)),
         demo_cooldown=COALESCE(demo_cooldown,(SELECT cooldown FROM sms_demo_rules)),
         demo_left=CASE WHEN demo_until IS NULL THEN (SELECT swaps FROM sms_demo_rules) ELSE demo_left-1 END,
-        version=version+1,updated_at=?,last_event_id=? ${active}
+        version=version+1,updated_at=?,last_event_id=? ${active}${closeGuard}
         AND (demo_until IS NULL OR (demo_until>? AND demo_next<=? AND demo_left>0))
         AND ((demo_reserved_cost IS NOT NULL AND demo_claim_until>?) OR
           EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0))`)
@@ -160,9 +168,19 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
       ${releaseOnly ? "CASE WHEN status='failed' THEN '接码超时，订单结束，卡密保持停用。' ELSE ? END" : '?'},version,?
       FROM orders WHERE id=? AND last_event_id=?`)
     .bind(event,expiry && !cancel?'system':'customer',releaseOnly?'demo-release':action,cancel?'用户取消订单，封禁当前测试号码并退回卡密':releaseOnly?'单号到期，回收测试号码':expiry?reason:receive?'模拟收码完成':swap?'更换测试号码':'领取测试号码',now,o.id,event)]
-  if (o.sms_phone && (swap || expiry)) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
-    SELECT ?,id,'return',(SELECT amount FROM sms_demo_ledger WHERE order_id=? AND kind='issue' ORDER BY rowid DESC LIMIT 1),?
-    FROM orders WHERE id=? AND last_event_id=?`).bind(crypto.randomUUID(),o.id,now,o.id,event))
+  // A receipt already present at the final supplier check wins over cancellation.
+  // Both writes are in the same batch. Advancing the version invalidates the losing write.
+  const receiptEvent = crypto.randomUUID()
+  if (closing) statements.unshift(
+    db.prepare(`UPDATE orders SET status='success',version=version+1,last_event_id=?,
+      updated_at=(SELECT received_at FROM sms_demo_purchases WHERE order_id=orders.id AND state='active')
+      ${active} AND EXISTS(SELECT 1 FROM sms_demo_purchases p JOIN sms_demo_ledger l ON p.issue_id=l.id
+        WHERE p.order_id=orders.id AND p.state='active' AND p.phone=orders.sms_phone
+          AND p.received_at>=l.ts AND p.received_at<=? AND p.received_at<orders.demo_phone_until AND p.received_at<orders.demo_until)`)
+      .bind(receiptEvent,o.id,o.version,now),
+    db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
+      SELECT ?,id,'system','receive-demo','session','success','回收前已收码，完成订单',version,updated_at
+      FROM orders WHERE id=? AND last_event_id=?`).bind(receiptEvent,o.id,receiptEvent))
   if (swap || acquire) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'issue',COALESCE(?,(SELECT cost FROM sms_demo_rules)),? FROM orders WHERE id=? AND last_event_id=?`).bind(event,o.demo_reserved_cost ?? null,now,o.id,event))
   if (expiry && !releaseOnly && !o.sms_card_id) statements.push(
@@ -171,10 +189,24 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
       AND refunded_cents<price_cents ON CONFLICT DO NOTHING`).bind(caseId,'demo-expiry-'+o.id,reason,now,now,event,o.id,event),
     db.prepare('UPDATE orders SET refund_hold=1 WHERE id=? AND EXISTS(SELECT 1 FROM refund_cases WHERE id=?)').bind(o.id,caseId),
     db.prepare("INSERT INTO refund_events SELECT ?,id,status,?,'system',? FROM refund_cases WHERE id=?").bind(event,reason,now,caseId))
-  await db.batch(statements)
+  try {
+    await db.batch(statements)
+  } catch (error) {
+    // A lost acknowledgement after commit must never cause another purchase.
+    if (swap || acquire) {
+      const committed=await db.prepare(`SELECT o.* FROM orders o JOIN sms_demo_purchases p ON p.order_id=o.id
+        WHERE o.id=? AND p.issue_id=? AND p.order_version=? AND o.last_event_id=p.issue_id`)
+        .bind(o.id,event,o.version+1).first<Order>()
+      if (committed) return committed
+    }
+    throw error
+  }
   const current = await db.prepare('SELECT * FROM orders WHERE id=?').bind(o.id).first<Order>()
   if (!current) throw new ApiError('未找到订单。',404)
+  if (current.last_event_id === receiptEvent) return current
   if (current.last_event_id !== event && (!expiry || cancel)) {
+    if (closing && current.version===o.version && await db.prepare("SELECT 1 FROM sms_demo_purchases WHERE order_id=? AND state='active' AND close_unknown=1").bind(o.id).first())
+      throw new ApiError('号码回收结果待确认，请刷新订单，暂不换号或退卡。',409)
     if (current.version === o.version && (swap || acquire)) return blocked(env,'模拟采购预算或每小时取号额度不足，请稍后再试。')
     throw new ApiError('订单已更新，请刷新后再操作。',409)
   }
@@ -182,7 +214,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
 }
 export async function sweepDemo(env:Env) {
   if (env.ORDER_TESTING_ENABLED !== 'true') return
-  const due = await env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND plan='codex-sms-once' AND status='session' AND payment_status='simulated' AND (demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?) ORDER BY demo_until LIMIT 30").bind(Date.now(),Date.now(),Date.now()).all<Order>()
+  const due = await env.INTEREST_DB.prepare("SELECT * FROM orders WHERE mode='demo' AND plan='codex-sms-once' AND status='session' AND payment_status='simulated' AND (demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?) AND NOT EXISTS(SELECT 1 FROM sms_demo_purchases p WHERE p.order_id=orders.id AND p.state='active' AND p.close_unknown=1 AND p.received_at IS NULL) ORDER BY demo_until LIMIT 30").bind(Date.now(),Date.now(),Date.now()).all<Order>()
   for (const o of due.results) await demoTransition(env,o,'demo-expire')
 }
 

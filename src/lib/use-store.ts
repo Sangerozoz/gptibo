@@ -99,7 +99,18 @@ export function useStore(page: string) {
   const action = async (id: string, action: OrderAction, cdk?: string) => {
     const order = orders.find(item => item.id === id)
     if (!order) return
-    return mutate(() => api(`/api/orders/${id}/demo-actions`, { action, version: order.version, ...(cdk && action === 'pay' && order.plan === 'codex-sms-once' ? { cdk } : {}) }), { id, action })
+    return mutate(async () => {
+      try {
+        return await api<{order:ServerOrder}>(`/api/orders/${id}/demo-actions`, { action, version: order.version, ...(cdk && action === 'pay' && order.plan === 'codex-sms-once' ? { cdk } : {}) })
+      } catch (error) {
+        // Read back a lost response instead of repeating a charge or cancellation.
+        if (order.plan !== 'codex-sms-once' || !['acquire-phone','replace-demo','cancel-sms','receive-demo'].includes(action)
+          || (error instanceof RequestError && error.status < 500 && ![408,409].includes(error.status))) throw error
+        const current = await api<{order:ServerOrder}>(`/api/orders/${id}`).catch(()=>undefined)
+        if (current?.order.id===id && current.order.version>order.version) return current
+        throw error
+      }
+    }, { id, action })
   }
   const acceptOrder = (order: ServerOrder) => {
     generation.current++
