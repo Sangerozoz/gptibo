@@ -51,8 +51,21 @@ export function SmsCards({revision}:{revision:number}) {
   const [failure,setFailure] = useState('')
   const [notice,setNotice] = useState('')
 
+  useEffect(()=>{
+    if (modal || (!notice && !failure)) return
+    const timer=window.setTimeout(()=>{setNotice('');setFailure('')},failure ? 6000 : 2200)
+    return ()=>window.clearTimeout(timer)
+  },[modal,notice,failure])
   const [selected,setSelected] = useState<string[]>([])
-  useEffect(()=>{ setSelected([]) },[data,page,query])
+  const [switching,setSwitching] = useState<Record<string,'saving'|'refreshing'>>({})
+  useEffect(()=>{
+    if (!loading) setSwitching(rows=>Object.fromEntries(Object.entries(rows).filter(([,phase])=>phase==='saving')))
+  },[loading,data,error])
+  useEffect(()=>{ setSelected([]) },[page,query])
+  // A same-page refresh must not collapse the bulk toolbar or select new rows.
+  useEffect(()=>{
+    if (data) setSelected(ids=>ids.filter(id=>data.cards.some(card=>card.id===id)))
+  },[data])
   const expiredAt = (c:Card)=>c.expiresAt!==null && c.expiresAt<=Math.max(now,Date.now())
   const eligible = (c:Card)=>!expiredAt(c) && !c.revoked && c.status!=='used' && c.state!=='banned'
   const selectable = (data?.cards ?? []).filter(eligible)
@@ -60,7 +73,8 @@ export function SmsCards({revision}:{revision:number}) {
   const copyable = chosen.filter(c=>c.copyable)
   const enabledCards = chosen.filter(c=>c.state==='enabled')
   const disabledCards = chosen.filter(c=>c.state==='disabled')
-  const pending = busy || loading || !!error
+  const pending = busy || (loading && !data) || !!error
+  const bulkPending = pending || loading || chosen.some(card=>card.id in switching)
   const allSelected = selectable.length>0 && chosen.length===selectable.length
 
   function open(next?:Modal) {
@@ -102,11 +116,27 @@ export function SmsCards({revision}:{revision:number}) {
       setRefresh(v=>v+1)
     })
   }
+  async function toggle(card:Card,enabled:boolean) {
+    if (pending || card.id in switching) return
+    setFailure('')
+    setNotice('')
+    setSwitching(rows=>({...rows,[card.id]:'saving'}))
+    try {
+      await api(endpoint,{action:'state',ids:[card.id],state:enabled?'enabled':'disabled'})
+      if (query.state && page>1 && data?.cards.length===1) setPage(current=>current===page ? page-1 : current)
+    } catch (e) {
+      setFailure(errorMessage(e))
+    } finally {
+      setSwitching(rows=>({...rows,[card.id]:'refreshing'}))
+      setRefresh(v=>v+1)
+    }
+  }
   function change(cards:Card[],state:Card['state']) {
     void run(async()=>{
       await api(endpoint,{action:'state',ids:cards.map(c=>c.id),state})
       open()
-      setNotice((cards.length===1 ? masked(cards[0]) : cards.length+' 张卡密')+' '+states[state])
+      setSelected([])
+      if (state==='banned') setNotice(cards.length+' 张卡密已封禁')
       if (page>1 && data?.cards.length===cards.length && query.state && query.state!==state) setPage(v=>v-1)
       setRefresh(v=>v+1)
     })
@@ -147,13 +177,13 @@ export function SmsCards({revision}:{revision:number}) {
     </form>
     {chosen.length>0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b" role="group" aria-label="卡密批量操作">
       <span className="admin-subtle mr-auto">已选 {chosen.length} 张</span>
-      <Button variant="outline" disabled={pending || !copyable.length} onClick={()=>copyCards(copyable)}>批量复制（{copyable.length}）</Button>
-      <Button variant="outline" disabled={pending || !disabledCards.length} onClick={()=>change(disabledCards,'enabled')}>批量启用（{disabledCards.length}）</Button>
-      <Button variant="outline" disabled={pending || !enabledCards.length} onClick={()=>change(enabledCards,'disabled')}>批量停用（{enabledCards.length}）</Button>
-      <Button variant="outline" className="text-destructive" disabled={pending} onClick={()=>open({kind:'ban',cards:chosen})}>批量封禁（{chosen.length}）</Button>
+      <Button variant="outline" disabled={bulkPending || !copyable.length} onClick={()=>copyCards(copyable)}>批量复制（{copyable.length}）</Button>
+      <Button variant="outline" disabled={bulkPending || !disabledCards.length} onClick={()=>change(disabledCards,'enabled')}>批量启用（{disabledCards.length}）</Button>
+      <Button variant="outline" disabled={bulkPending || !enabledCards.length} onClick={()=>change(enabledCards,'disabled')}>批量停用（{enabledCards.length}）</Button>
+      <Button variant="outline" className="text-destructive" disabled={bulkPending} onClick={()=>open({kind:'ban',cards:chosen})}>批量封禁（{chosen.length}）</Button>
       <Button variant="ghost" disabled={busy} onClick={()=>setSelected([])}>取消选择</Button>
     </div>}
-    {!modal && (failure || notice) && <div className="px-5 pt-4">{feedback}</div>}
+    {!modal && (failure || notice) && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-background rounded-xl border shadow-md px-4 py-3 pointer-events-none">{feedback}</div>}
     {error && <p role="alert" className="admin-error p-5">{error}</p>}
     <div className="admin-table-scroll overflow-auto" aria-busy={loading}>
       <table className="admin-table sms-card-table"><thead><tr>
@@ -177,11 +207,11 @@ export function SmsCards({revision}:{revision:number}) {
             {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
           </td>
           <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={!inactive && enabled}
-            disabled={pending || inactive} onCheckedChange={value=>change([card],value?'enabled':'disabled')} /></td>
+            aria-busy={card.id in switching} disabled={pending || inactive || card.id in switching} onCheckedChange={value=>void toggle(card,value)} /></td>
           <td>{card.expiresAt ? date(card.expiresAt) : '长期有效'}<span className="block mt-1 text-muted-foreground">{date(card.createdAt)}</span></td>
           <td><div className="flex gap-2 items-center">
             <Button variant="outline" disabled={pending || inactive || !card.copyable} onClick={()=>copyCards([card])}>复制卡密</Button>
-            <Button variant="ghost" className="text-destructive disabled:text-muted-foreground" disabled={pending || inactive} onClick={()=>open({kind:'ban',cards:[card]})}>封禁</Button>
+            <Button variant="ghost" className="text-destructive disabled:text-muted-foreground" disabled={pending || inactive || card.id in switching} onClick={()=>open({kind:'ban',cards:[card]})}>封禁</Button>
           </div></td>
         </tr>
       })}
