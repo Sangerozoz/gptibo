@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Copy, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,13 +12,12 @@ import { AdminSelect } from './AdminSelect'
 
 const endpoint = '/api/admin/sms-cards'
 const countries = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
-const statuses = { available:'未使用', locked:'使用中', used:'已核销' }
+const statuses = { available:'未使用', locked:'使用中', used:'已使用' }
 const states = {enabled:'已启用', disabled:'已停用', banned:'已封禁'}
-const initial = {q:'', country:'', status:'', state:''}
+const initial = {q:'', country:'', status:'available', state:''}
 const options = (items:Record<string,string>) => Object.entries(items).map(([value,label])=>({value,label}))
 const filters = [
   ['country','全部国家',countries],
-  ['status','全部使用状态',statuses],
   ['state','全部管理状态',{...states,expired:'已过期'}],
 ] as const
 type Card = {
@@ -166,13 +166,22 @@ export function SmsCards({revision}:{revision:number}) {
   const feedback=<>{failure && <p className="admin-error" role="alert">{failure}</p>}
     {notice && <p role="status" className="admin-subtle">{notice}</p>}</>
   return <section className="admin-panel">
+    <Tabs value={query.status} className="gap-0" onValueChange={value=>{
+      setQuery(current=>({...current,status:String(value)}))
+      setSelected([])
+      setPage(1)
+    }}>
+      <TabsList variant="line" aria-label="卡密使用状态" className="mx-4 mt-4">
+        {Object.entries(statuses).map(([value,label])=><TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+      </TabsList>
+      <TabsContent key={query.status} value={query.status} className="min-w-0">
     <form className="admin-filters" onSubmit={filter}>
       <div className="admin-search"><Search size={16}/><Input aria-label="查找接码卡密" placeholder="前缀、尾号或订单号" autoComplete="off" value={search} onChange={e=>setSearch(e.target.value)}/></div>
       {filters.map(([key,label,items])=><AdminSelect key={key} label={label}
         options={[{value:'all',label},...options(items)]} value={query[key] || 'all'}
         onChange={value=>{setQuery({...query,[key]:value==='all'?'':value});setPage(1)}}/>)}
       <Button type="submit" variant="outline">查询</Button>
-      <Button type="button" variant="ghost" onClick={reset}>重置</Button>
+      <Button type="button" variant="ghost" onClick={()=>{setSearch('');setQuery({...initial,status:query.status});setPage(1)}}>重置</Button>
       <Button type="button" disabled={busy} onClick={()=>{setCountry(defaultSmsCountry);open({kind:'generate'})}}>生成卡密</Button>
     </form>
     {chosen.length>0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b" role="group" aria-label="卡密批量操作">
@@ -222,6 +231,8 @@ export function SmsCards({revision}:{revision:number}) {
       <Button variant="outline" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</Button>
       <Button variant="outline" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</Button>
     </div></div>}
+      </TabsContent>
+    </Tabs>
     <Dialog open={!!modal} onOpenChange={value=>{if(!value && !busy) open()}}>
       <DialogContent className="info-dialog">
         {modal?.kind==='history' && <>

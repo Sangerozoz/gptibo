@@ -535,4 +535,7 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
 
 .sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 .sms-countries > div { display:flex; align-items:center; padding:12px 8px; border:1px solid var(--border); border-radius:12px; background:var(--card); font-size:13px }
+.sms-flag-stack { justify-content:center; isolation:isolate; container-type:inline-size; direction:ltr }
+.sms-flag-stack span { display:block; font-size:clamp(14px,23cqi,24px); line-height:1; filter:drop-shadow(-1px 0 1px var(--card)) }
+.sms-flag-stack span + span { margin-inline-start:-.44em }
 @media (max-width:480px) { .sms-countries > div { padding:10px 4px; font-size:11px; justify-content:center } }
