@@ -1,4 +1,4 @@
-import { countryLabel } from '@/lib/sms-country'
+import { countryLabel, smsCountries, type SmsCountry } from '@/lib/sms-country'
 import { CdkPayment } from './cdk-payment'
 import { AsyncButton, PaymentConfirmed, RequestNotice } from './payment-feedback'
 import { useEffect, useRef, useState } from 'react'
@@ -35,14 +35,17 @@ function useRefreshAtExpiry(seconds: number, onUpdated: CheckoutProps['onUpdated
 }
 
 function ClaimWindow({ country, card, deadline, onUpdated, pendingAction, action }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  country: string; card: boolean; deadline?: number; action: (action: OrderAction) => void
+  country?: SmsCountry; card: boolean; deadline?: number; action: (action: OrderAction) => void
 }) {
   const left = useClock()
   const seconds = deadline ? left(deadline) : Infinity
   useRefreshAtExpiry(seconds, onUpdated)
   if (!seconds) return <p role="status">领取已超时，正在确认订单状态…</p>
   return <>
-    <PaymentConfirmed>{country && country + ' · '}{card ? '卡密已锁定' : '模拟付款成功'}</PaymentConfirmed>
+    {country ? <div className="inline-confirm sms-claim-country" role="status">
+      <strong><span aria-hidden="true">{smsCountries[country].flag}</span>{smsCountries[country].name}</strong>
+      <span><Check size={14} aria-hidden="true" />{card ? '卡密已锁定' : '模拟付款成功'}</span>
+    </div> : <PaymentConfirmed>{card ? '卡密已锁定' : '模拟付款成功'}</PaymentConfirmed>}
     <div className="result-body">
       <div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div>
       <h3>{deadline ? <>首号预留剩余 <span role="timer">{format(seconds)}</span></> : '领取测试号码'}</h3>
@@ -107,7 +110,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
         <CdkPayment key={order.id} order={order} redeem={code => { if (!busy) onAction(order.id, 'pay', code) }} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不兑换，关闭此订单'}</button>
       </>}
-      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow country={countryLabel(order.smsCountry)} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
+      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow country={order.smsCountry} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsDemo && <NumberWindow paused={paused} card={card} key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsPhone && !order.smsDemo && <>
         <p className="sms-query-description">手机号已保留在这笔订单中。点击「查询结果」查看短信状态与验证码。</p>

@@ -539,3 +539,9 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
 .sms-flag-stack span { display:block; font-size:clamp(14px,23cqi,24px); line-height:1; filter:drop-shadow(-1px 0 1px var(--card)) }
 .sms-flag-stack span + span { margin-inline-start:-.44em }
 @media (max-width:480px) { .sms-countries > div { padding:10px 4px; font-size:11px; justify-content:center } }
+
+.sms-checkout .sms-claim-country { flex-direction:column; justify-content:center; gap:4px; padding:12px; margin-bottom:14px }
+.sms-claim-country > strong, .sms-claim-country > span { display:flex; align-items:center; gap:5px }
+.sms-claim-country > strong { font-size:21px; line-height:1.25; gap:10px; color:var(--foreground) }
+.sms-claim-country > strong > span { font-size:34px; line-height:1 }
+.sms-claim-country > span { font-size:12px }
