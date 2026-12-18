@@ -1,3 +1,4 @@
+import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
 import type { Order } from './order-state.ts'
@@ -51,7 +52,8 @@ async function listCards(request:Request,env:Env) {
   const db=env.INTEREST_DB
   const count=await db.prepare('SELECT COUNT(*) AS n FROM sms_cards'+where).bind(...args).first<{n:number}>()
   const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,state,expires_at AS expiresAt,
-      created_at AS createdAt,order_id AS orderId,ciphertext IS NOT NULL AS copyable
+      created_at AS createdAt,order_id AS orderId,
+      (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,ciphertext IS NOT NULL AS copyable
       FROM sms_cards${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`)
     .bind(...args,pageSize,(page-1)*pageSize).all<{copyable:number}>()
   return json({cards:rows.results.map(c=>({...c,copyable:!!c.copyable})),total:count?.n??0,page,pageSize})
@@ -74,6 +76,7 @@ export async function smsCards(request: Request, env: Env) {
     if (typeof data.prefix!=='string'||(data.prefix!==''&&!/^[A-Za-z0-9]{4}$/.test(data.prefix)))
       throw new ApiError('前缀请留空或输入 4 位字母、数字。')
     const key=await cardKey(env), prefix=data.prefix.toUpperCase()
+    await confirmRiskChange(env,data.totp)
     const cards=await Promise.all(Array.from({length:count},()=>seal(key,country,prefix)))
     await db.batch([
       db.prepare(`INSERT INTO sms_cards(id,digest,suffix,country,created_at,prefix,ciphertext,expires_at)
@@ -86,6 +89,15 @@ export async function smsCards(request: Request, env: Env) {
   }
   const {id,state}=data
   if (typeof id!=='string') throw new ApiError('卡密编号无效。')
+  if (data.action==='history') {
+    const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
+      p.phone,p.issued_at AS issuedAt,p.demo_code AS code,p.phone=o.sms_phone AS currentPhone
+      FROM orders o LEFT JOIN sms_card_phones p ON p.order_id=o.id
+      WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
+      .bind(id).all()
+    await audit('history',id,'查看模拟接码记录').run()
+    return json({usage:usage.results})
+  }
   if (data.action==='copy') {
     const row=await db.prepare('SELECT ciphertext,digest FROM sms_cards WHERE id=?').bind(id)
       .first<{ciphertext:string|null;digest:string}>()

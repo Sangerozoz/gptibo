@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Search } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
+import { Copy, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -21,10 +22,11 @@ const filters = [
 ] as const
 type Card = {
   id:string; country:SmsCountry; status:keyof typeof statuses; state:keyof typeof states
-  suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
+  uses:number; suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
-type Modal = {kind:'generate'} | {kind:'ban';card:Card} | {kind:'codes';codes:string[]}
+type Usage = { orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
+type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';card:Card} | {kind:'codes';codes:string[]}
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
 
@@ -74,7 +76,7 @@ export function SmsCards({revision}:{revision:number}) {
     e.preventDefault()
     const form=new FormData(e.currentTarget)
     void run(async()=>{
-      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',country,
+      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',country,totp:String(form.get('totp')),
         count:Number(form.get('count')),days:Number(form.get('days')),prefix:String(form.get('prefix')).trim()})
       open({kind:'codes',codes})
       reset()
@@ -99,6 +101,18 @@ export function SmsCards({revision}:{revision:number}) {
       setFailure('请选中卡密手动复制。')
     }
   }
+  function copyCard(card:Card) {
+    void run(async()=>{
+      const {code}=await api<{code:string}>(endpoint,{action:'copy',id:card.id})
+      await copy([code],masked(card)+' ')
+    })
+  }
+  function history(card:Card) {
+    void run(async()=>{
+      const {usage}=await api<{usage:Usage[]}>(endpoint,{action:'history',id:card.id})
+      open({kind:'history',card,usage})
+    })
+  }
   const pages=data ? Math.max(1,Math.ceil(data.total/data.pageSize)) : 1
   const feedback=<>{failure && <p className="admin-error" role="alert">{failure}</p>}
     {notice && <p role="status" className="admin-subtle">{notice}</p>}</>
@@ -116,29 +130,32 @@ export function SmsCards({revision}:{revision:number}) {
     {error && <p role="alert" className="admin-error p-5">{error}</p>}
     <div className="admin-table-scroll overflow-auto" aria-busy={loading}>
       <table className="admin-table sms-card-table"><thead><tr>
-        <th>卡密 / 订单号</th><th>国家</th><th>使用 / 管理状态</th><th>到期 / 生成时间</th><th>操作</th>
+        <th>卡密 / 订单号</th><th>国家</th><th>使用状态</th><th>启用</th><th>到期 / 生成时间</th><th>操作</th>
       </tr></thead><tbody>
       {data?.cards.map(card=>{
         const expired=card.expiresAt!==null && card.expiresAt<=Date.now()
         const enabled=card.state==='enabled'
         return <tr key={card.id}>
-          <td><code>{masked(card)}</code>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
+          <td><div className="flex items-center gap-1"><code>{masked(card)}</code>
+            {card.copyable && <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={busy} onClick={()=>copyCard(card)}><Copy size={14}/></Button>}
+          </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
-          <td>{statuses[card.status]}<span className="block mt-1 text-muted-foreground">{states[card.state]}{expired && ' · 已过期'}</span></td>
+          <td>{statuses[card.status]}{expired && ' · 已过期'}
+            {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
+          </td>
+          <td>{card.state==='banned' ? '已封禁' : <Switch aria-label={'启用 '+masked(card)} checked={enabled}
+            disabled={busy || loading} onCheckedChange={value=>change(card,value?'enabled':'disabled')} />}</td>
           <td>{card.expiresAt ? date(card.expiresAt) : '长期有效'}<span className="block mt-1 text-muted-foreground">{date(card.createdAt)}</span></td>
           <td><div className="flex gap-2 items-center">
-            {card.copyable ? <Button variant="outline" disabled={busy} onClick={()=>void run(async()=>{
-              const {code}=await api<{code:string}>(endpoint,{action:'copy',id:card.id})
-              await copy([code],masked(card))
-            })}>复制</Button> : <span className="admin-subtle" title="旧卡仅保存摘要，无法找回原文">旧卡不可复制</span>}
+            {card.copyable ? <Button variant="outline" disabled={busy} onClick={()=>copyCard(card)}>复制卡密</Button>
+              : <span className="admin-subtle" title="旧卡仅保存摘要，无法找回原文">旧卡不可复制</span>}
             {card.state!=='banned' && <>
-              <Button variant="outline" disabled={busy} onClick={()=>change(card,enabled?'disabled':'enabled')}>{enabled?'停用':'启用'}</Button>
               <Button variant="ghost" className="text-destructive" disabled={busy} onClick={()=>open({kind:'ban',card})}>封禁</Button>
             </>}
           </div></td>
         </tr>
       })}
-      {!data?.cards.length && !error && <tr><td colSpan={5} className="text-center admin-subtle">{loading?'加载中…':'暂无匹配卡密'}</td></tr>}
+      {!data?.cards.length && !error && <tr><td colSpan={6} className="text-center admin-subtle">{loading?'加载中…':'暂无匹配卡密'}</td></tr>}
       </tbody></table>
     </div>
     {data && <div className="admin-pagination"><span>共 {data.total} 条 · 第 {page} / {pages} 页</span><div>
@@ -147,9 +164,22 @@ export function SmsCards({revision}:{revision:number}) {
     </div></div>}
     <Dialog open={!!modal} onOpenChange={value=>{if(!value && !busy) open()}}>
       <DialogContent className="info-dialog">
+        {modal?.kind==='history' && <>
+          <DialogHeader><DialogTitle>使用记录</DialogTitle><DialogDescription>{masked(modal.card)} · 本地模拟</DialogDescription></DialogHeader>
+          <div className="grid gap-3 max-h-[55vh] overflow-y-auto">
+            {modal.usage.map((u,i)=><div key={i} className="admin-panel grid gap-2 p-4 text-sm">
+              <div className="flex items-center justify-between gap-3"><strong>{countries[u.country]}</strong>
+                <span className="admin-subtle">{u.code ? '已核销' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
+              <div>手机号　{u.phone || '未取号'}</div>
+              <div>验证码　<strong>{u.code || '—'}</strong></div>
+              <small className="text-muted-foreground break-all">{u.orderId}</small>
+              <small className="text-muted-foreground">{u.issuedAt ? '取号时间 ' + date(u.issuedAt) : '下单时间 ' + date(u.createdAt)}</small>
+            </div>)}
+          </div>
+        </>}
         {modal?.kind==='generate' && <>
           <DialogHeader><DialogTitle>生成卡密</DialogTitle><DialogDescription>每张卡密可兑换一次 Codex 接码服务。有效期从生成时开始。</DialogDescription></DialogHeader>
-          <form className="grid gap-4" onSubmit={generate}>
+          <form className="sms-card-generation grid gap-4" onSubmit={generate}>
             <div className="grid grid-cols-2 gap-4">
               <label className="grid gap-2 text-sm">生成数量<Input name="count" type="number" min={1} max={100} defaultValue={1} required/></label>
               <div className="grid gap-2 text-sm"><label htmlFor="sms-card-country">接码国家</label>
@@ -158,6 +188,9 @@ export function SmsCards({revision}:{revision:number}) {
               <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
+            <label className="grid gap-2 text-sm">身份验证器动态码
+              <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required/>
+            </label>
             {feedback}
             <Button type="submit" disabled={busy}>{busy?'生成中…':'确认生成'}</Button>
           </form>

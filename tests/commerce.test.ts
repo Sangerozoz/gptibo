@@ -2244,7 +2244,7 @@ async function cardStore(country='GB') {
   const s=await localProcurement()
   const path='/api/admin/sms-cards'
   const list=async()=> (await (await s.request(path,undefined,s.admin)).json()).cards
-  const response=await s.request(path,{action:'generate',country,count:1,days:30,prefix:''},s.admin)
+  const response=await s.request(path,{action:'generate',totp:await s.code(),country,count:1,days:30,prefix:''},s.admin)
   assert.equal(response.status,200)
   const {codes:[code]}=await response.json()
   assert.match(code,/^[A-Z0-9]{4}-(GB|MX)-[0-9A-F]{32}$/)
@@ -2272,7 +2272,13 @@ test('Local cards: concurrent lock, acquire, cooldown, swap and single consumpti
   assert.equal((await (await s.act(id,'receive-demo',3)).json()).order.smsCardStatus,'used')
   assert.equal((await s.act(id,'expire-demo',4)).status,409)
   assert.equal((await s.redeem(orders[1-i].id)).status,409)
-  assert.equal((await s.list())[0].status,'used')
+  const usedCard=(await s.list())[0]
+  assert.equal(usedCard.status,'used')
+  const history={action:'history',id:usedCard.id}
+  assert.notEqual((await s.request('/api/admin/sms-cards',history,s.buyer)).status,200)
+  const {usage}=await (await s.request('/api/admin/sms-cards',history,s.admin)).json()
+  assert.deepEqual(usage.map((u:{phone:string;country:string;code:string|null})=>[u.phone,u.country,u.code]),
+    [[next.smsPhone,'GB','123456'],[first.smsPhone,'GB',null]])
   assert.equal(s.db.prepare("SELECT count(*) n FROM sms_demo_ledger WHERE kind='issue'").get()!.n,2)
 })
 
@@ -2318,7 +2324,7 @@ test('Local cards: country, access and budget checks precede lock',async()=>{
 test('Local cards: encrypted batch, pagination, copy access and integrity',async()=>{
   const s=await localProcurement()
   const path='/api/admin/sms-cards'
-  const generate=(count:number,prefix:string)=>s.request(path,{action:'generate',count,prefix,days:7,country:'MX'},s.admin)
+  const generate=async(count:number,prefix:string)=>s.request(path,{action:'generate',totp:await s.code(),count,prefix,days:7,country:'MX'},s.admin)
   for(const [n,p] of [[0,''],[101,''],[1,'abc'],[1,'*123']] as const) assert.equal((await generate(n,p)).status,400)
   const {codes}=await (await generate(100,'teS7')).json()
   assert.equal(new Set(codes).size,100)
@@ -2369,4 +2375,16 @@ test('Local cards: legacy hashes can redeem but cannot be decrypted',async()=>{
   assert.equal((await s.request('/api/admin/sms-cards',{action:'copy',id:'old'},s.admin)).status,409)
   const {id}=await s.sms()
   assert.equal((await s.request('/api/orders/'+id+'/demo-actions',{action:'pay',version:0,cdk:code},s.buyer)).status,200)
+})
+
+test('Local cards: generation requires a fresh authenticator code for every batch',async()=>{
+  const s=await localProcurement()
+  const payload={action:'generate',country:'MX',prefix:'TEST',count:2,days:7}
+  const generate=(totp?:string)=>s.request('/api/admin/sms-cards',{...payload,totp},s.admin)
+  assert.equal((await generate()).status,403)
+  assert.equal((await generate('bad')).status,403)
+  const code=await s.code()
+  assert.equal((await generate(code)).status,200)
+  assert.equal((await generate(code)).status,403)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM sms_cards').get()!.n,2)
 })

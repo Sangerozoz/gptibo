@@ -345,3 +345,11 @@ button.admin-select-trigger {
   .admin-filters .admin-select-trigger { flex:1 1 130px; }
   .admin-select-popup [data-slot=select-item] { min-height:42px; }
 }
+
+.sms-card-generation :is(input[data-slot="input"],button.admin-select-trigger) {
+  box-sizing:border-box;
+  height:42px;
+  min-height:42px;
+  border-radius:10px;
+  padding-inline:11px;
+}
