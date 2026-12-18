@@ -1,5 +1,5 @@
 import { SingleTest } from './single-test'
-import { SmsQuote } from './sms-quote'
+
 import { countryLabel, smsCountries, type SmsCountry } from '@/lib/sms-country'
 import { CdkPayment } from './cdk-payment'
 import { AsyncButton, PaymentConfirmed, RequestNotice } from './payment-feedback'
@@ -87,7 +87,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   const [outcome, setOutcome] = useState('success')
   const [optionsOpen, setOptionsOpen] = useState(false)
   if (!order) return null
-  if (order.trialPhase && (order.status==='session'||['cancelled','ended'].includes(order.trialPhase))) return <SingleTest order={order} onUpdated={onUpdated} />
+  if (order.trialPhase && (order.status==='session'||['cancelled','ended'].includes(order.trialPhase))) return <SingleTest key={order.id} order={order} onUpdated={onUpdated} />
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
   const paused = order.smsCardStatus === 'disabled'
@@ -113,7 +113,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
         <CdkPayment key={order.id} order={order} redeem={code => { if (!busy) onAction(order.id, 'pay', code) }} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不兑换，关闭此订单'}</button>
       </>}
-      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <>{card && <SmsQuote key={order.id} id={order.id} version={order.version} />}<ClaimWindow country={order.smsCountry} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} /></>}
+      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow country={order.smsCountry} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsDemo && <NumberWindow paused={paused} card={card} key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsPhone && !order.smsDemo && <>
         <p className="sms-query-description">手机号已保留在这笔订单中。点击「查询结果」查看短信状态与验证码。</p>

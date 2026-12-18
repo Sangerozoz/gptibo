@@ -26,9 +26,9 @@ export function orderLabel(order: DemoOrder & { trialPhase?: string; smsCardStat
   const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))
   if (refundLabel) return refundLabel
   if (order.smsCardStatus === 'banned') return '卡密已封禁'
-  if (order.trialPhase==='cancelled') return '5SIM 已取消'
-  if (order.trialPhase==='ended') return '上游订单已结束'
-  if (order.status==='session' && order.trialPhase && order.trialPhase!=='ready') return order.trialPhase==='active'?'真实号码 · 查看订单':'待核对上游状态'
+  if (order.trialPhase==='cancelled') return '订单已取消'
+  if (order.trialPhase==='ended') return '订单已结束'
+  if (order.status==='session' && order.trialPhase && order.trialPhase!=='ready') return order.trialPhase==='active'?'查看号码':'处理中'
   if (order.smsCardStatus === 'disabled') return order.smsPhone ? '等待验证码 · 不可换号' : '卡密已停用'
   if (order.smsCardStatus === 'returned') return order.status==='cancelled' ? '已取消 · 卡密已退回' : '已超时 · 卡密已退回'
   if (order.smsClaimUntil && order.status === 'failed' && !order.smsDemo) return order.refundHold ? '领取超时 · 待退款' : '领取已超时'

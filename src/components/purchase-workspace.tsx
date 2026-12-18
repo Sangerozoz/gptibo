@@ -85,7 +85,7 @@ function ReturnedCardForm() {
     finally{setBusy(false)}
   }
   return <>
-    <SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify} hint="上游订单已结束，尚未确认退号。请先核对订单状态。"/>
+    <SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify} hint="订单已结束，请查看订单详情。"/>
     {message && <p role="status" className="mt-4 break-all">{message}</p>}
   </>
 }

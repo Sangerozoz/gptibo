@@ -26,7 +26,7 @@ export async function checkRetry(env: Env, cardId: string) {
     throw new ApiError('上笔订单尚未确认取消。',409)
   const order = await fivesimCheck(await singleTestAuth(env,previous.channel_id),previous.supplier_id)
   if (order.status !== 'CANCELED' || order.country !== 'mexico' || order.product !== 'openai')
-    throw new ApiError('上游未确认退号，请核对原订单。',409)
+    throw new ApiError('退号尚未完成，请稍后再试。',409)
   if (order.sms.some(message=>message.code.trim()))
     throw new ApiError('原订单已有验证码，请核对核销状态。',409)
 }
@@ -59,9 +59,7 @@ export async function singleTest(
       phase: 'active',
       id: order.id,
       phone: order.phone,
-      price: order.price,
-      status: order.status,
-      expires: order.expires,
+      received: order.sms.some(message => message.code.trim()),
     })
   if (action === 'trial-buy') {
     if (confirmed !== 0.5 || trial.phase !== 'ready')
@@ -108,6 +106,7 @@ export async function singleTest(
   if (order.country !== 'mexico' || order.product !== 'openai')
     throw new ApiError('上游订单不匹配。', 409)
   const open = (value: string) => ['PENDING', 'RECEIVED'].includes(value)
+  if (order.sms.some(message => message.code.trim())) return view(order)
   if (action === 'trial-cancel' && open(order.status)) {
     if (confirmed !== id) throw new ApiError('请核对订单号。', 409)
     const lock = await db

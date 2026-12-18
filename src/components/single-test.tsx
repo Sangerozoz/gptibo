@@ -1,147 +1,113 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, errorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
 import type { ServerOrder } from '@/lib/use-store'
 import { Button } from '@/components/ui/button'
-import { SmsQuote } from './sms-quote'
 
-type Info = {
-  phase: string
-  id?: number
-  phone?: string
-  price?: number
-  status?: string
-  expires?: string
-}
+type Info = { phase: string; id?: number; phone?: string; received?: boolean }
+type Action = 'buy' | 'cancel' | 'replace'
 
-export function SingleTest({
-  order,
-  onUpdated,
-}: {
+export function SingleTest({ order, onUpdated }: {
   order: ServerOrder
   onUpdated?: () => void
 }) {
   const [info, setInfo] = useState<Info>()
   const [message, notify] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<Action>()
   const lock = useRef(false)
+  const replacing = useRef(false)
+  const refresh = useRef(onUpdated)
+  useEffect(() => { refresh.current = onUpdated }, [onUpdated])
   const path = '/api/orders/' + order.id + '/demo-actions'
-  const ready =
-    order.trialPhase === 'ready' && order.status === 'session' && !info?.id
-  const closed = order.trialPhase === 'cancelled' || info?.phase === 'cancelled'
-  const ended = order.trialPhase === 'ended' || info?.phase === 'ended'
+  const phase = info?.phase ?? order.trialPhase
+  const ready = phase === 'ready'
+  const closed = phase === 'cancelled' || order.trialPhase === 'cancelled'
+  const ended = phase === 'ended' || order.trialPhase === 'ended'
+  const received = info?.received
+
   useEffect(() => {
-    if (ready || closed || ended || info || lock.current) return
+    if (closed && replacing.current) window.location.assign('/product/codex-sms')
+  }, [closed])
+
+  useEffect(() => {
+    if (ready || closed || ended || received || busy) return
     const controller = new AbortController()
-    api<Info>(
-      path,
-      { action: 'trial-check', version: order.version },
-      controller.signal,
-    )
-      .then((value) => {
-        if (!controller.signal.aborted) setInfo(value)
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) notify(errorMessage(e))
-      })
-    return () => controller.abort()
-  }, [order.version, path, ready, closed, ended, info])
-  async function run(action: string) {
+    let timer: ReturnType<typeof setTimeout>
+    async function check() {
+      try {
+        const value = await api<Info>(path, {
+          action: 'trial-check', version: order.version,
+        }, controller.signal)
+        if (controller.signal.aborted || lock.current) return
+        setInfo(value)
+        if (value.phase === 'cancelled' || value.phase === 'ended' || value.received) {
+          notify('')
+          refresh.current?.()
+          return
+        }
+        if (value.phase === 'unknown') {
+          notify('暂时无法确认取号结果，请联系支持。')
+          return
+        }
+        notify(value.phase === 'active' && replacing.current ? '未能更换号码，请稍后再试。' : '')
+        if (value.phase === 'active') replacing.current = false
+      } catch {
+        if (controller.signal.aborted || lock.current) return
+        notify('连接中断，正在重试…')
+      }
+      timer = setTimeout(check, 5000)
+    }
+    timer = setTimeout(check, info?.phone ? 5000 : 0)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [order.version, path, ready, closed, ended, received, busy, info?.phone])
+
+  async function run(action: Action) {
     if (lock.current) return
-    if (
-      action === 'trial-buy' &&
-      !confirm(
-        '确认通过 5SIM 购买 1 个墨西哥 OpenAI 号码？最高扣 0.5 渠道原币，取消不保证退款。',
-      )
-    )
-      return
-    if (
-      action === 'trial-cancel' &&
-      !confirm(
-        '确认向 5SIM 提交订单 ' +
-          info?.id +
-          ' 的退号申请？上游确认后才会取消本地订单。',
-      )
-    )
-      return
     lock.current = true
-    setBusy(true)
+    replacing.current = action === 'replace'
+    setBusy(action)
     notify('')
     try {
+      const buy = action === 'buy'
       const result = await api<Info>(path, {
-        action,
+        action: buy ? 'trial-buy' : 'trial-cancel',
         version: order.version,
-        confirmed: action === 'trial-buy' ? 0.5 : info?.id,
+        confirmed: buy ? 0.5 : info?.id,
       })
       setInfo(result)
-      if (action === 'trial-cancel' && result.phase === 'active')
-        notify('上游尚未确认取消，请刷新状态。')
-    } catch (e) {
-      notify(errorMessage(e))
+      if (!buy && result.phase === 'active' && !result.received)
+        notify('暂未取消成功，请稍后重试。')
+    } catch {
+      notify(action === 'buy' ? '暂时无法获取号码，请稍后查看订单。' : '暂未确认取消结果，正在更新订单。')
     } finally {
       lock.current = false
-      setBusy(false)
+      setBusy(undefined)
       onUpdated?.()
     }
   }
-  return (
-    <div className="sms-checkout">
-      <div className="result-body">
-        {closed ? (
-          <>
-            <h3>订单已取消</h3>
-            <p>5SIM 已确认退号。未收到验证码可回到商品页，用原卡继续取号。退款以渠道流水为准。</p>
-          </>
-        ) : ended ? (
-          <>
-            <h3>上游订单已结束</h3>
-            <p>未确认退号退款，请核对渠道流水。</p>
-          </>
-        ) : ready ? (
-          <>
-            <h3>墨西哥 · 卡密已验证</h3>
-            <SmsQuote id={order.id} version={order.version} />
-            <p>本次取号最高扣 0.5 渠道原币。请确认后再获取号码。</p>
-            <Button
-              className="primary-action"
-              disabled={busy}
-              onClick={() => run('trial-buy')}
-            >
-              {busy ? '正在提交…' : '获取真实号码'}
-            </Button>
-          </>
-        ) : (
-          <>
-            <h3>{info?.phone || '核对上游订单'}</h3>
-            {info?.id ? (
-              <>
-                <p>
-                  5SIM · {info.id} · {info.status}
-                  <br />
-                  价格 {info.price}（渠道原币） · 到期{' '}
-                  {new Date(info.expires!).toLocaleTimeString()}
-                </p>
-                <Button
-                  className="primary-action"
-                  disabled={busy}
-                  onClick={() => run('trial-cancel')}
-                >
-                  取消订单
-                </Button>
-              </>
-            ) : (
-              <p>订单待核对，请勿重复取号。</p>
-            )}
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => run('trial-check')}
-            >
-              刷新上游状态
-            </Button>
-          </>
-        )}
-        {message && <p role="alert">{message}</p>}
-      </div>
+
+  return <div className="sms-checkout">
+    <div className="result-body" aria-live="polite">
+      {closed && !replacing.current ? <>
+        <h3>订单已取消</h3>
+        <p>未收到验证码，可用原卡密再次取号。</p>
+        <a href="/product/codex-sms">返回兑换页</a>
+      </> : ended ? <h3>订单已结束</h3>
+        : busy || closed || (!ready && !info?.phone) ? <>
+          <h3>{busy === 'replace' || closed ? '正在更换号码' : busy === 'cancel' ? '正在取消订单' : '正在获取号码'}</h3>
+          {phase !== 'unknown' && <progress className="w-full h-2" aria-label="处理中" />}
+        </> : ready ? <>
+          <h3>卡密已验证</h3>
+          <Button className="primary-action" onClick={() => run('buy')}>获取真实号码</Button>
+        </> : <>
+          <h3>{info?.phone}</h3>
+          <p>{received ? '已收到验证码' : '等待验证码…'}</p>
+          {!received && <div className="flex flex-wrap justify-center gap-3">
+            <Button variant="outline" onClick={() => run('replace')}>更换号码</Button>
+            <Button variant="outline" onClick={() => run('cancel')}>取消订单</Button>
+          </div>}
+          {!received && <p>更换号码会退掉当前号码，需用原卡密重新兑换。</p>}
+        </>}
+      {message && <p role="alert">{message}</p>}
     </div>
-  )
+  </div>
 }

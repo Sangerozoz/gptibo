@@ -3092,6 +3092,11 @@ for (const lost of [true,false]) test('Single local trial: provider-confirmed ca
   assert.equal(purchases,1)
   assert.notEqual((await post('trial-cancel',2,999)).status,200)
   assert.equal(cancels,0)
+  hasCode=true
+  const received=await post('trial-cancel',2,12345)
+  assert.deepEqual(await received.json(),{phase:'active',id:12345,phone:'+521234567890',received:true})
+  assert.equal(cancels,0)
+  hasCode=false
   const cancel=await post('trial-cancel',2,12345)
   if(lost){
     assert.notEqual(cancel.status,200)
