@@ -1,3 +1,5 @@
+import { singleTestAuth } from './channels.ts'
+import { fivesimCheck } from './fivesim/client.ts'
 import { isSmsCountry, type SmsCountry } from '../shared/sms-countries.ts'
 import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
@@ -116,8 +118,23 @@ export async function smsCards(request: Request, env: Env) {
       FROM orders o LEFT JOIN sms_card_phones p ON p.order_id=o.id
       LEFT JOIN sms_demo_purchases a ON a.order_id=p.order_id AND a.phone=p.phone AND a.order_version=p.seq
       WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
-      .bind(id).all()
-    await audit('history',id,'查看模拟接码记录').run()
+      .bind(id).all<{orderId:string;phone:string|null;realId?:number}>()
+    const trial=await db.prepare('SELECT order_id,supplier_id,issued_phone,channel_id FROM local_single_test WHERE card_id=? AND supplier_id IS NOT NULL').bind(id).first<{order_id:string;supplier_id:number;issued_phone:string|null;channel_id:string}>()
+    const entry=trial && usage.results.find(u=>u.orderId===trial.order_id)
+    if(trial && entry){
+      entry.realId=trial.supplier_id
+      entry.phone=trial.issued_phone
+      if(!entry.phone){
+        try{
+          const order=await fivesimCheck(await singleTestAuth(env,trial.channel_id),trial.supplier_id)
+          if(order.country==='mexico' && order.product==='openai'){
+            entry.phone=order.phone
+            await db.prepare('UPDATE local_single_test SET issued_phone=? WHERE card_id=? AND supplier_id=? AND issued_phone IS NULL').bind(order.phone,id,trial.supplier_id).run()
+          }
+        }catch{ /* Keep the confirmed receipt visible if historical lookup fails. */ }
+      }
+    }
+    await audit('history',id,'查看卡密使用记录').run()
     return json({usage:usage.results})
   }
   const ids=data.ids===undefined ? [id] : data.ids

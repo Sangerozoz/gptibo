@@ -24,7 +24,11 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
   const isEmail = product.id === 'gemini' || product.id === 'duolingo' || isGmail
   const purchaseNote = store.catalog?.find(p => p.id === plan.id)?.purchase_note
   if (product.id === 'codex-sms') {
-    const singleTest=store.catalog?.find(p=>p.id===plan.id)?.singleTest
+    const {singleTest,trialClosed}=store.catalog?.find(p=>p.id===plan.id) ?? {}
+    if(trialClosed) return <section className="purchase-workspace page-width" aria-label="接码测试已结束" id="subscriptions">
+      <div className="product-area"><div className="product-heading"><ProductMark productId={product.id} /><h2>单次取号测试已结束</h2></div>
+      <p>测试卡已使用，不能重复兑换。可在「我的订单」查看处理结果。</p></div>
+    </section>
     const rules = store.catalog?.find(p => p.id === plan.id)?.smsRules
     const available = onRedeem && plan.enabled && store.checkoutEnabled && store.testingEnabled && rules && ['localhost','127.0.0.1'].includes(location.hostname)
     return <section className="purchase-workspace page-width reveal-in delay-1" aria-label="接码卡密兑换" id="subscriptions">

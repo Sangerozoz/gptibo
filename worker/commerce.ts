@@ -53,7 +53,7 @@ const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Prom
   const [support, fulfillment] = await Promise.all([settings, rechargeSummary(env, o)])
   if (fulfillment) Object.assign(fulfillment, { syncError })
   const trial=env.SMS_DEMO_DISABLED==='true' && o.sms_card_id ? await env.INTEREST_DB.prepare('SELECT phase FROM local_single_test WHERE card_id=? AND (order_id IS NULL OR order_id=?)').bind(o.sms_card_id,o.id).first<{phase:string}>():null
-  return { ...publicOrder(o), trialPhase:trial?.phase, smsCardStatus: o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':(o.status==='failed'||o.status==='cancelled')?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
+  return { ...publicOrder(o), trialPhase:trial?.phase, smsCardStatus: trial && ['cancelled','ended'].includes(trial.phase) ? 'used' : o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':(o.status==='failed'||o.status==='cancelled')?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
 }
 async function orderPartnerSource(env: Env, order: Order): Promise<OrderPartnerSource | null> {
   if (!order.partner_id) return null
@@ -133,10 +133,11 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         testing && !live && !partner ? env.INTEREST_DB.prepare('SELECT phone_minutes AS phoneMinutes, minutes, swaps FROM sms_demo_rules WHERE id=1').first() : undefined,
       ])
       // Storefront prices are configured retail prices, independent of supplier latency.
+      const trialClosed = smsDemoClosed && Boolean(await env.INTEREST_DB.prepare("SELECT 1 FROM local_single_test WHERE phase IN ('cancelled','ended')").first())
       const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
         ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
-        ...(smsDemoClosed && plan.id==='codex-sms-once'?{singleTest:true}:{}),
-        enabled: plan.enabled && !(smsDemoClosed && plan.id==='codex-sms-once' && (partner || live)) && (
+        ...(smsDemoClosed && plan.id==='codex-sms-once'?{singleTest:true,trialClosed}:{}),
+        enabled: plan.enabled && !(smsDemoClosed && plan.id==='codex-sms-once' && (partner || live || trialClosed)) && (
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))
       return json({ ...catalog, ...(partner ? {} : await publicDirectStore(env)), supportContacts: support.contacts, announcement, plans: offers, mode: live ? 'live' : 'demo', checkoutEnabled: testing || live || email || xgiftCheckoutEnabled(env), testingEnabled: testing, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }, 200, { 'Server-Timing': `catalog;dur=${(performance.now() - started).toFixed(1)}` })

@@ -66,9 +66,9 @@ export async function singleTest(
       })
       await db
         .prepare(
-          "UPDATE local_single_test SET supplier_id=?,phase='active',updated=? WHERE order_id=? AND phase='buying'",
+          "UPDATE local_single_test SET supplier_id=?,issued_phone=?,phase='active',updated=? WHERE order_id=? AND phase='buying'",
         )
-        .bind(order.id, Date.now(), o.id)
+        .bind(order.id, order.phone, Date.now(), o.id)
         .run()
       return view(order)
     } catch {

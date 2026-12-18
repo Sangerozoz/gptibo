@@ -27,7 +27,7 @@ type Card = {
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
 const settlementLabels = { active:'使用中', consumed:'已结算', pending:'待退回', confirmed:'已退回', rejected:'退回被拒', mismatch:'退回金额不符' }
-type Usage = { purchaseId:string|null; purchaseAmount:number|null; settlement:keyof typeof settlementLabels|null; closeUnknown:number; phoneBanned:number; revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
+type Usage = { realId?:number; purchaseId:string|null; purchaseAmount:number|null; settlement:keyof typeof settlementLabels|null; closeUnknown:number; phoneBanned:number; revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
 type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';cards:Card[]} | {kind:'codes';codes:string[]}
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
@@ -239,13 +239,13 @@ export function SmsCards({revision}:{revision:number}) {
     <Dialog open={!!modal} onOpenChange={value=>{if(!value && !busy) open()}}>
       <DialogContent className="info-dialog">
         {modal?.kind==='history' && <>
-          <DialogHeader><DialogTitle>使用记录</DialogTitle><DialogDescription>{masked(modal.card)} · 本地模拟</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>使用记录</DialogTitle><DialogDescription>{masked(modal.card)} · {modal.usage.some(u=>u.realId)?'5SIM 真实取号':'本地模拟'}</DialogDescription></DialogHeader>
           <div className="grid gap-3 max-h-[55vh] overflow-y-auto">
             {modal.usage.map((u,i)=><div key={i} className="admin-panel grid gap-2 p-4 text-sm">
               <div className="flex items-center justify-between gap-3"><strong>{countries[u.country]}</strong>
-                <span className="admin-subtle">{u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.phoneBanned ? '号码已封禁 · 卡密已退回' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
-              <div>手机号　{u.phone || '未取号'}</div>
-              <div>验证码　<strong>{u.code || '—'}</strong></div>
+                <span className="admin-subtle">{u.realId ? (u.status==='cancelled'?'已取号 · 已取消':u.status==='session'?'已取号 · 使用中':'已取号 · 已结束') : u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.phoneBanned ? '号码已封禁 · 卡密已退回' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
+              <div>手机号　{u.phone || (u.realId?'历史号码暂不可用':'未取号')}</div>
+              {u.realId ? <div>5SIM 订单号　{u.realId}</div> : <div>验证码　<strong>{u.code || '—'}</strong></div>}
               {u.settlement && <small className="text-muted-foreground break-all">
                 采购 ¥{u.purchaseAmount} · {u.closeUnknown && u.settlement==='active' ? '回收待确认' : settlementLabels[u.settlement]}<br />
                 采购编号 {u.purchaseId}
