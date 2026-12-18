@@ -57,3 +57,6 @@ DELIVERY_SUPPLIER_CNY_PER_USD= # Configure locally; never commit a real value.
 
 # 5SIM protocol key. Server-side only; Codex SMS checkout remains disabled.
 FIVESIM_API_TOKEN= # Configure locally; never commit a real value.
+
+# Local SMS cards only. Generate 32 random bytes as hex. Keep this key stable to copy existing codes.
+SMS_CARD_KEY=

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (code: string) => void }) {
   const [code, setCode] = useState('')
   if (redeem && order.mode === 'demo' && order.plan === 'codex-sms-once' && ['localhost','127.0.0.1'].includes(location.hostname)) {
-    const match = /^SMS-(GB|MX)-/.exec(code.trim().toUpperCase())
+    const match = /^(?:SMS|[A-Z0-9]{4})-(GB|MX)-/.exec(code.trim().toUpperCase())
     const country = match?.[1] === 'GB' || match?.[1] === 'MX' ? match[1] : undefined
     return <form className="grid gap-4" onSubmit={event => {
       event.preventDefault()

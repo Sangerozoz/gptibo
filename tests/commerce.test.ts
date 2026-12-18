@@ -20,7 +20,7 @@ async function setup(production = false, base = 'https://shop.example.invalid') 
   const bound = new WeakMap<Statement, { sql: string; values: Value[] }>()
   const env: Env = {
     simulatePaymentForTests: () => true,
-    ORDER_TESTING_ENABLED: 'true', PUBLIC_SITE_ORIGIN: 'https://shop.example.invalid', ASSETS: { fetch: async () => new Response('asset') }, ADMIN_EMAIL: 'admin@example.invalid', ADMIN_USERNAME: 'tester', ADMIN_TOTP_SECRET: credential,
+    SMS_CARD_KEY:'ab'.repeat(32), ORDER_TESTING_ENABLED: 'true', PUBLIC_SITE_ORIGIN: 'https://shop.example.invalid', ASSETS: { fetch: async () => new Response('asset') }, ADMIN_EMAIL: 'admin@example.invalid', ADMIN_USERNAME: 'tester', ADMIN_TOTP_SECRET: credential,
     INTEREST_LIMITER: { limit: async () => ({ success: true }) },
     API_LIMITER: { limit: async () => ({ success: true }) },
     EXPENSIVE_LIMITER: { limit: async () => ({ success: true }) },
@@ -2244,10 +2244,10 @@ async function cardStore(country='GB') {
   const s=await localProcurement()
   const path='/api/admin/sms-cards'
   const list=async()=> (await (await s.request(path,undefined,s.admin)).json()).cards
-  const response=await s.request(path,{country},s.admin)
+  const response=await s.request(path,{action:'generate',country,count:1,days:30,prefix:''},s.admin)
   assert.equal(response.status,200)
-  const {code}=await response.json()
-  assert.match(code,/^SMS-(GB|MX)-[0-9A-F]{32}$/)
+  const {codes:[code]}=await response.json()
+  assert.match(code,/^[A-Z0-9]{4}-(GB|MX)-[0-9A-F]{32}$/)
   assert.equal(JSON.stringify(await list()).includes(code),false)
   const act=(id:string,action:string,version:number,cdk?:string)=>s.request('/api/orders/'+id+'/demo-actions',{action,version,cdk},s.buyer)
   const redeem=(id:string)=>act(id,'pay',0,code)
@@ -2313,4 +2313,60 @@ test('Local cards: country, access and budget checks precede lock',async()=>{
   s.db.exec('UPDATE risk_switch SET stopped=0')
   assert.equal((await s.redeem(id)).status,200)
   assert.match((await (await s.act(id,'acquire-phone',1)).json()).order.smsPhone,/^\+52 DEMO/)
+})
+
+test('Local cards: encrypted batch, pagination, copy access and integrity',async()=>{
+  const s=await localProcurement()
+  const path='/api/admin/sms-cards'
+  const generate=(count:number,prefix:string)=>s.request(path,{action:'generate',count,prefix,days:7,country:'MX'},s.admin)
+  for(const [n,p] of [[0,''],[101,''],[1,'abc'],[1,'*123']] as const) assert.equal((await generate(n,p)).status,400)
+  const {codes}=await (await generate(100,'teS7')).json()
+  assert.equal(new Set(codes).size,100)
+  assert.ok(codes.every((v:string)=>/^TES7-MX-[A-F0-9]{32}$/.test(v)))
+  const listing=await (await s.request(path+'?country=MX&q=tes7&state=enabled&status=available&page=5',undefined,s.admin)).json()
+  assert.equal(listing.total,100)
+  assert.equal(listing.cards.length,20)
+  const {id,createdAt,expiresAt}=listing.cards[0]
+  assert.equal(expiresAt-createdAt,7*86400000)
+  assert.equal(listing.cards[0].ciphertext,undefined)
+  assert.equal(listing.cards[0].digest,undefined)
+  const copy={action:'copy',id}
+  assert.notEqual((await s.request(path,copy,s.buyer)).status,200)
+  const {code}=await (await s.request(path,copy,s.admin)).json()
+  assert.ok(codes.includes(code))
+  for (const table of ['sms_cards','admin_audit']) assert.ok(!JSON.stringify(s.db.prepare('SELECT * FROM '+table).all()).includes(code))
+  s.env.SMS_CARD_KEY='cd'.repeat(32)
+  assert.equal((await s.request(path,copy,s.admin)).status,409)
+  delete s.env.SMS_CARD_KEY
+  assert.equal((await generate(1,'')).status,503)
+})
+
+test('Local cards: disabled, expired, re-enabled, locked and permanently banned',async()=>{
+  const s=await cardStore()
+  const {id}= (await s.list())[0]
+  const path='/api/admin/sms-cards'
+  const state=(state:string)=>s.request(path,{action:'state',id,state},s.admin)
+  const order=await s.sms()
+  assert.equal((await state('disabled')).status,200)
+  assert.equal((await s.redeem(order.id)).status,409)
+  assert.equal((await state('enabled')).status,200)
+  s.db.exec('UPDATE sms_cards SET expires_at=1')
+  assert.equal((await s.redeem(order.id)).status,409)
+  assert.equal((await (await s.request(path+'?state=expired',undefined,s.admin)).json()).total,1)
+  s.db.exec('UPDATE sms_cards SET expires_at=NULL')
+  assert.equal((await s.redeem(order.id)).status,200)
+  assert.equal((await state('banned')).status,200)
+  assert.equal((await s.act(order.id,'expire-demo',1)).status,200)
+  assert.equal((await s.list())[0].state,'banned')
+  assert.equal((await state('enabled')).status,409)
+  assert.equal((await s.redeem((await s.sms()).id)).status,409)
+})
+
+test('Local cards: legacy hashes can redeem but cannot be decrypted',async()=>{
+  const s=await localProcurement()
+  const code='SMS-GB-'+'A'.repeat(32)
+  s.db.prepare("INSERT INTO sms_cards(id,digest,suffix,country,created_at) VALUES('old',?,'AAAAAA','GB',1)").run(await hash(code))
+  assert.equal((await s.request('/api/admin/sms-cards',{action:'copy',id:'old'},s.admin)).status,409)
+  const {id}=await s.sms()
+  assert.equal((await s.request('/api/orders/'+id+'/demo-actions',{action:'pay',version:0,cdk:code},s.buyer)).status,200)
 })
