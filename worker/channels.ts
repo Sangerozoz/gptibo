@@ -1,6 +1,10 @@
 import { ApiError, body, json, type Env } from './platform.ts'
 import { boundedResponseText } from './bounded-response.ts'
-import { fivesimProfile } from './fivesim/client.ts'
+import {
+  fivesimCheck,
+  fivesimCancel,
+  fivesimProfile,
+} from './fivesim/client.ts'
 
 const five = 'https://5sim.net/v1'
 const enc = new TextEncoder()
@@ -210,4 +214,70 @@ export async function channels(request: Request, env: Env) {
   if (products.some((p) => p.name.includes(token) || p.code.includes(token)))
     invalid()
   return json({ products })
+}
+
+// Only the locally recorded receipt may be checked or cancelled. No purchase route.
+export async function activationReceipt(request: Request, env: Env) {
+  const db = env.INTEREST_DB
+  const row = await db
+    .prepare(
+      `SELECT r.supplier_id,r.status,c.id,c.base,c.ciphertext,s.suffix
+    FROM local_activation_receipt r JOIN api_channels c ON c.id=r.channel_id
+    JOIN sms_cards s ON s.id=r.card_id WHERE r.slot=1`,
+    )
+    .first<
+      Channel & { supplier_id: number | null; status: string; suffix: string }
+    >()
+  if (!row?.supplier_id) {
+    if (request.method !== 'GET') throw new ApiError('没有可退的订单。', 409)
+    return json({ status: row?.status ?? 'EMPTY' })
+  }
+  const id = row.supplier_id
+  if (row.base !== five) throw new ApiError('渠道不匹配。', 409)
+  const token = await (await vault(env, row.id, five)).open(row.ciphertext)
+  const auth = { ...env, FIVESIM_API_TOKEN: token }
+  const cancel = request.method === 'POST'
+  if (cancel) {
+    const data = await body(request)
+    if (data.action !== 'cancel' || data.id !== id)
+      throw new ApiError('请核对订单编号。', 409)
+  } else if (request.method !== 'GET') throw new ApiError('方法不支持。', 405)
+  let order = await fivesimCheck(auth, id)
+  if (order.product !== 'openai' || order.country !== 'mexico')
+    throw new ApiError('订单信息不符。', 409)
+  if (cancel && ['PENDING', 'RECEIVED'].includes(order.status)) {
+    const lock = await db
+      .prepare(
+        "UPDATE local_activation_receipt SET status='CANCELLING',updated_at=? WHERE supplier_id=? AND status IN ('PENDING','RECEIVED') RETURNING slot",
+      )
+      .bind(Date.now(), id)
+      .first()
+    if (!lock) throw new ApiError('请先刷新上游状态，避免重复退号。', 409)
+    try {
+      order = await fivesimCancel(auth, id)
+    } catch {
+      throw new ApiError('退号结果未确认，请刷新上游状态。', 503)
+    }
+  }
+  await db
+    .prepare(
+      "UPDATE local_activation_receipt SET status=?,updated_at=? WHERE supplier_id=? AND (status NOT IN ('CANCELED','FINISHED','TIMEOUT','BANNED') OR status=?) AND (status!='CANCELLING' OR ? NOT IN ('PENDING','RECEIVED') OR updated_at<?)",
+    )
+    .bind(
+      order.status,
+      Date.now(),
+      id,
+      order.status,
+      order.status,
+      Date.now() - 30000,
+    )
+    .run()
+  return json({
+    id,
+    status: order.status,
+    phone: order.phone,
+    price: order.price,
+    expires: order.expires,
+    suffix: row.suffix,
+  })
 }

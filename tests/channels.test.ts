@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { channels } from '../worker/channels.ts'
+import { activationReceipt, channels } from '../worker/channels.ts'
 import type { Env } from '../worker/platform.ts'
 
 test('encrypted read-only channels, key rotation and approved endpoints', async (t) => {
@@ -16,6 +16,7 @@ test('encrypted read-only channels, key rotation and approved endpoints', async 
       prepare(sql: string) {
         const stmt = db.prepare(sql)
         return {
+          first: () => stmt.get(),
           all: () => ({ results: stmt.all() }),
           bind: (...args: string[]) => ({
             first: () => stmt.get(...args),
@@ -98,5 +99,49 @@ test('encrypted read-only channels, key rotation and approved endpoints', async 
     'https://5sim.net/v1/user/profile',
     'https://5sim.net/v1/guest/prices?country=england',
   ])
+  db.exec(
+    "CREATE TABLE sms_cards(id TEXT PRIMARY KEY,suffix TEXT); CREATE TABLE orders(id TEXT PRIMARY KEY); INSERT INTO sms_cards VALUES('c','ABC'); INSERT INTO orders VALUES('o')",
+  )
+  db.exec(readFileSync('migrations/0070_local_activation_receipt.sql', 'utf8'))
+  db.prepare(
+    "INSERT INTO local_activation_receipt VALUES(1,?,'c','o',123,'PENDING',0,0)",
+  ).run(sim)
+  t.mock.restoreAll()
+  let cancels = 0
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.match(url, /^https:\/\/5sim\.net\/v1\/user\/(check|cancel)\/123$/)
+    if (url.endsWith('/cancel/123')) cancels++
+    return Response.json({
+      id: 123,
+      phone: '+521234567890',
+      status: cancels ? 'CANCELED' : 'RECEIVED',
+      price: 0.1,
+      country: 'mexico',
+      product: 'openai',
+      expires: '2026-12-18T17:00:00Z',
+    })
+  })
+  const receipt = async (id?: number) =>
+    (
+      await activationReceipt(
+        new Request(
+          origin + '/api/admin/local-activation',
+          id
+            ? {
+                method: 'POST',
+                headers: { Origin: origin, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, action: 'cancel' }),
+              }
+            : {},
+        ),
+        env,
+      )
+    ).json()
+  assert.equal((await receipt()).status, 'RECEIVED')
+  await assert.rejects(receipt(456))
+  assert.equal(cancels, 0)
+  assert.equal((await receipt(123)).status, 'CANCELED')
+  await receipt(123)
+  assert.equal(cancels, 1)
   db.close()
 })

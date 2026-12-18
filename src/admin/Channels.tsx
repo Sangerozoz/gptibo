@@ -20,6 +20,7 @@ export default function Channels({ revision }: { revision: number }) {
   const [message, notify] = useState('')
   return (
     <div className="channel-view">
+      <Activation revision={revision} />
       <QuoteSettings revision={revision} />
       <form
         onSubmit={async (e) => {
@@ -304,12 +305,96 @@ function QuoteSettings({ revision }: { revision: number }) {
         验卡后显示公开库存和最低报价
       </label>
       <label style={{ display: 'block', marginTop: 10 }}>
-        <input type="checkbox" disabled checked={false} /> 真实取号（未开放）
+        <input type="checkbox" disabled checked={false} />{' '}
+        商城自动取号（未开放）
       </label>
       <small>
         按卡密国家查询 OpenAI 公开报价，无需账户密钥。领取操作仅生成测试号码。
       </small>
       <p role="status">{failure || error}</p>
+    </section>
+  )
+}
+
+function Activation({ revision }: { revision: number }) {
+  const path = '/api/admin/local-activation'
+  const [version, refresh] = useState(0)
+  const { data, error, loading } = useResource<{
+    id?: number
+    status: string
+    price: number
+    phone: string
+    expires: string
+    suffix: string
+  }>(path, revision + version)
+  const [busy, setBusy] = useState(false)
+  const [message, notify] = useState('')
+  async function cancel() {
+    if (
+      !data?.id ||
+      !confirm(
+        '确认通过 5SIM 接口退回订单 ' +
+          data.id +
+          ' 的真实号码？已收短信的订单可能无法取消或退款。',
+      )
+    )
+      return
+    setBusy(true)
+    try {
+      const result = await api<{ status: string }>(path, {
+        action: 'cancel',
+        id: data.id,
+      })
+      notify(
+        result.status === 'CANCELED'
+          ? '上游已取消，退款以账户流水为准。'
+          : '上游返回 ' + result.status + '，请核对状态。',
+      )
+      refresh((v) => v + 1)
+    } catch (e) {
+      notify(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section>
+      <h2>5SIM · 单次真实取号</h2>
+      {data?.id ? (
+        <>
+          <p>
+            卡密尾号 {data.suffix} · 墨西哥 OpenAI · 订单 {data.id}
+          </p>
+          <h3>
+            {data.phone} · {data.status}
+          </h3>
+          <p>
+            价格 {data.price}（渠道原币） · 到期{' '}
+            {new Date(data.expires).toLocaleString()}
+          </p>
+        </>
+      ) : (
+        <p>{data?.status === 'EMPTY' ? '暂无真实取号记录' : data?.status}</p>
+      )}
+      <Button
+        disabled={
+          busy ||
+          loading ||
+          !data?.id ||
+          !['PENDING', 'RECEIVED'].includes(data.status)
+        }
+        onClick={cancel}
+      >
+        通过 5SIM 退号
+      </Button>{' '}
+      <Button
+        variant="outline"
+        disabled={busy || loading}
+        onClick={() => refresh((v) => v + 1)}
+      >
+        刷新上游状态
+      </Button>
+      <p role="status">{error || message}</p>
     </section>
   )
 }
