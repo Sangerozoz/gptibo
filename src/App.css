@@ -535,23 +535,8 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
 
 .sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 .sms-countries > div { display:flex; align-items:center; padding:12px 8px; border:1px solid var(--border); border-radius:12px; background:var(--card); font-size:13px }
-.sms-countries > .sms-flag-stack {
-  justify-content:center; isolation:isolate; container-type:inline-size; direction:ltr;
-  padding-block:0; overflow:hidden;
-}
-.sms-flag-stack span {
-  position:relative; flex:none; width:1em; height:1em; font-size:min(25cqi,30px);
-  border-radius:23%; overflow:hidden; box-shadow:0 1px 3px #0002, inset 0 0 0 1px #0001;
-}
-.sms-flag-stack span + span { margin-left:-.31em }
-.sms-flag-stack [data-flag="FR"] { transform:translateY(-6%) rotate(-8deg); background:linear-gradient(90deg,#002395 33%,white 33% 67%,#ed2939 67%) }
-.sms-flag-stack [data-flag="DE"] { transform:translateY(9%) rotate(5deg); background:linear-gradient(#171717 33%,#db1515 33% 67%,#ffce00 67%) }
-.sms-flag-stack [data-flag="US"] { transform:translateY(-11%) rotate(-4deg); background:repeating-linear-gradient(#b22234 0 7.692%,white 7.692% 15.384%) }
-.sms-flag-stack [data-flag="US"]::before { content:""; display:block; width:52%; height:54%; background:radial-gradient(circle,white 18%,transparent 24%) 0 0 / 25% 25%,#25366e }
-.sms-flag-stack [data-flag="BR"] { transform:translateY(8%) rotate(7deg); background:#009739 }
-.sms-flag-stack [data-flag="BR"]::before { content:""; position:absolute; inset:16% 6%; clip-path:polygon(0 50%,50% 0,100% 50%,50% 100%); background:radial-gradient(circle,#002776 34%,#ffdf00 36%) }
-.sms-flag-stack [data-flag="IN"] { transform:translateY(-3%) rotate(-5deg); background:linear-gradient(#ff9933 33%,white 33% 67%,#138808 67%) }
-.sms-flag-stack [data-flag="IN"]::before { content:""; position:absolute; inset:35%; border:1px solid #000080; border-radius:50%; background:repeating-conic-gradient(#000080 0 5deg,transparent 5deg 15deg) }
+.sms-countries > .sms-flag-row { justify-content:center; container-type:inline-size; gap:min(4%, 8px); direction:ltr }
+.sms-flag-row span { font-size:min(14cqi, 16px); line-height:1 }
 @media (max-width:480px) { .sms-countries > div { padding:10px 4px; font-size:11px; justify-content:center } }
 
 .sms-checkout .sms-claim-country { flex-direction:column; justify-content:center; gap:4px; padding:12px; margin-bottom:14px }
