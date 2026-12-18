@@ -137,7 +137,7 @@ export function SmsCards({revision}:{revision:number}) {
         const enabled=card.state==='enabled'
         return <tr key={card.id}>
           <td><div className="flex items-center gap-1"><code>{masked(card)}</code>
-            {card.copyable && <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={busy} onClick={()=>copyCard(card)}><Copy size={14}/></Button>}
+            <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}><Copy size={14}/></Button>
           </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
           <td>{statuses[card.status]}{expired && ' · 已过期'}
@@ -147,8 +147,7 @@ export function SmsCards({revision}:{revision:number}) {
             disabled={busy || loading} onCheckedChange={value=>change(card,value?'enabled':'disabled')} />}</td>
           <td>{card.expiresAt ? date(card.expiresAt) : '长期有效'}<span className="block mt-1 text-muted-foreground">{date(card.createdAt)}</span></td>
           <td><div className="flex gap-2 items-center">
-            {card.copyable ? <Button variant="outline" disabled={busy} onClick={()=>copyCard(card)}>复制卡密</Button>
-              : <span className="admin-subtle" title="旧卡仅保存摘要，无法找回原文">旧卡不可复制</span>}
+            <Button variant="outline" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}>复制卡密</Button>
             {card.state!=='banned' && <>
               <Button variant="ghost" className="text-destructive" disabled={busy} onClick={()=>open({kind:'ban',card})}>封禁</Button>
             </>}
