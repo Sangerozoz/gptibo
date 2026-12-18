@@ -1,3 +1,4 @@
+import { channels } from "./channels.ts"
 import { availableCard, smsCards } from './sms-cards.ts'
 import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
 import { resendConfigured, resendStatus } from './resend-status.ts'
@@ -82,6 +83,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
     if (path.startsWith('/api/partner/')) return await partnerRoutes(request, env, url)
     if (path.startsWith('/api/admin/')) {
       await requireAdmin(request, env)
+      if (path === "/api/admin/channels" && ["localhost","127.0.0.1"].includes(url.hostname)) return await channels(request,env)
       if (path === '/api/admin/sms-cards') {
         if (!localRisk) throw new ApiError('功能未开放。',404)
         return await smsCards(request,env)

@@ -50,6 +50,8 @@ export interface Env {
   PAYMENT_TEST_ENABLED?: string
   /** Opens nonfinancial purchase testing. Disable before enabling real storefront collection. */
   SMS_CARD_KEY?: string
+  CHANNEL_MASTER_KEY?: string
+  CHANNEL_BASES?: string
   ORDER_TESTING_ENABLED?: string
   simulatePaymentForTests?: () => boolean
   PAYMENT_NOTIFY_ORIGIN?: string

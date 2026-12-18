@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS api_channels (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  base TEXT NOT NULL,
+  ciphertext TEXT NOT NULL
+);

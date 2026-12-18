@@ -1,0 +1,84 @@
+.channel-view {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  font-size: 14px;
+}
+.channel-view > form,
+.channel-view > section {
+  background: white;
+  border: 1px solid #e2e6eb;
+  border-radius: 16px;
+  padding: clamp(14px, 2vw, 26px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.channel-view h2,
+.channel-view h3 {
+  font-weight: 600;
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+.channel-view h3 {
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.channel-fields,
+.channel-view fieldset {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+.channel-fields label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.channel-fields label:nth-child(2) {
+  flex-grow: 1.6;
+}
+.channel-fields select {
+  height: 36px;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+.channel-view fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.channel-view fieldset input {
+  width: 125px;
+}
+.channel-view small,
+.channel-view details {
+  font-size: 13px;
+  color: #596577;
+}
+.channel-view summary {
+  cursor: pointer;
+}
+.channel-view p:not(:empty) {
+  margin: 14px 0;
+  color: #25588f;
+}
+.channel-view table {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.channel-view :is(th, td) {
+  padding: 10px;
+  border-bottom: 1px solid #eee;
+  white-space: nowrap;
+}
+.channel-view :is(th, td):nth-last-child(-n + 2) {
+  text-align: right;
+}

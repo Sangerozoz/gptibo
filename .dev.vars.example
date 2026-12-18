@@ -60,3 +60,8 @@ FIVESIM_API_TOKEN= # Configure locally; never commit a real value.
 
 # Local SMS cards only. Generate 32 random bytes as hex. Keep this key stable to copy existing codes.
 SMS_CARD_KEY=
+
+# Local read-only API channels. Generate once with openssl rand -hex 32.
+CHANNEL_MASTER_KEY=
+# Comma-separated trusted HTTPS API bases supporting GET /me and /products
+CHANNEL_BASES=

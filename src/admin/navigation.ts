@@ -27,6 +27,7 @@ const groups = (localCards: boolean): AdminNavigationGroup[] => [
   ] },
   { id: 'system', label: '系统设置', items: [
     { id: 'integrations', label: '服务接入' },
+    ...(localCards ? [{ id: 'channels', label: 'API 渠道管理' }] : []),
     { id: 'security', label: '安全审计' },
   ] },
 ]

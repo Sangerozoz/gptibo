@@ -1,0 +1,213 @@
+import { ApiError, body, json, type Env } from './platform.ts'
+import { boundedResponseText } from './bounded-response.ts'
+import { fivesimProfile } from './fivesim/client.ts'
+
+const five = 'https://5sim.net/v1'
+const enc = new TextEncoder()
+type Channel = { id: string; name: string; base: string; ciphertext: string }
+
+function bases(env: Env) {
+  const extra = (env.CHANNEL_BASES || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+  return [
+    ...new Set([
+      five,
+      ...extra.filter((s) =>
+        /^https:\/\/[\w.-]+\.[a-z]{2,}(\/[\w-]+)*$/.test(s),
+      ),
+    ]),
+  ]
+}
+
+async function vault(env: Env, id: string, base: string) {
+  const secret = env.CHANNEL_MASTER_KEY
+  if (!secret || !/^[a-f0-9]{64}$/i.test(secret))
+    throw new ApiError('请配置 CHANNEL_MASTER_KEY。', 503)
+  const key = await crypto.subtle.importKey(
+    'raw',
+    Uint8Array.from(secret.match(/../g)!, (x) => parseInt(x, 16)),
+    'AES-GCM',
+    false,
+    ['encrypt', 'decrypt'],
+  )
+  const additionalData = enc.encode(JSON.stringify([id, base]))
+  return {
+    async seal(value: string) {
+      const iv = crypto.getRandomValues(new Uint8Array(12))
+      const bytes = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData },
+        key,
+        enc.encode(value),
+      )
+      return btoa(String.fromCharCode(...iv, ...new Uint8Array(bytes)))
+    },
+    async open(value: string) {
+      try {
+        const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+        return new TextDecoder().decode(
+          await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData },
+            key,
+            bytes.slice(12),
+          ),
+        )
+      } catch {
+        throw new ApiError('无法读取密钥，请重新填写。', 409)
+      }
+    },
+  }
+}
+
+function invalid(): never {
+  throw new ApiError('渠道返回的数据格式不匹配。', 502)
+}
+function record(x: unknown) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) invalid()
+  return x as Record<string, unknown>
+}
+function amount(x: unknown) {
+  if (typeof x !== 'number' || !Number.isFinite(x) || x < 0) invalid()
+  return x
+}
+function product(name: unknown, code: unknown, price: unknown, stock: unknown) {
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    typeof code !== 'string' ||
+    !Number.isSafeInteger(stock)
+  )
+    invalid()
+  return { name, code, price: amount(price), stock: amount(stock) }
+}
+
+async function read(base: string, path: string, key?: string) {
+  try {
+    const res = await fetch(base + path, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        Accept: 'application/json',
+        ...(key ? { 'X-API-Key': key } : {}),
+      },
+    })
+    if (!res.ok)
+      throw new ApiError(
+        [401, 403].includes(res.status)
+          ? '密钥无效或权限不足。'
+          : '渠道响应异常，HTTP ' + res.status,
+        502,
+      )
+    const raw = await boundedResponseText(res, 2000000)
+    if (key && raw.includes(key)) invalid()
+    return record(JSON.parse(raw))
+  } catch (e) {
+    if (e instanceof ApiError) throw e
+    throw new ApiError(
+      e instanceof SyntaxError
+        ? '渠道未返回 JSON。'
+        : e instanceof Error && /certificate|tls/i.test(e.message)
+          ? '渠道 TLS 证书验证失败。'
+          : e instanceof Error && /large/i.test(e.message)
+            ? '报价过大。'
+            : '渠道网络连接失败，请检查网络或稍后重试。',
+      502,
+    )
+  }
+}
+
+export async function channels(request: Request, env: Env) {
+  const db = env.INTEREST_DB
+  const allowed = bases(env)
+  if (request.method === 'GET') {
+    const { results } = await db
+      .prepare('SELECT id,name,base FROM api_channels ORDER BY rowid DESC')
+      .all()
+    return json({ channels: results, bases: allowed })
+  }
+  if (request.method !== 'POST') throw new ApiError('方法不支持。', 405)
+  const { action, id, name, base, key, country } = await body(request, 8192)
+  if (action === 'add' || action === 'rotate') {
+    if (typeof key !== 'string' || !/^[!-~]{1,4096}$/.test(key))
+      throw new ApiError('请填写有效的 API 密钥。')
+  }
+  if (action === 'add') {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name.length > 40 ||
+      typeof base !== 'string' ||
+      !allowed.includes(base)
+    )
+      throw new ApiError('请检查渠道名称与地址。')
+    const uid = crypto.randomUUID()
+    const cipher = await (await vault(env, uid, base)).seal(String(key))
+    await db
+      .prepare(
+        'INSERT INTO api_channels(id,name,base,ciphertext) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING',
+      )
+      .bind(uid, name.trim(), base, cipher)
+      .run()
+    if (
+      !(await db
+        .prepare('SELECT id FROM api_channels WHERE id=?')
+        .bind(uid)
+        .first())
+    )
+      throw new ApiError('渠道名称已存在。', 409)
+    return json({ ok: true })
+  }
+  if (typeof id !== 'string') throw new ApiError('请选择渠道。')
+  const row = await db
+    .prepare('SELECT * FROM api_channels WHERE id=?')
+    .bind(id)
+    .first<Channel>()
+  if (!row) throw new ApiError('渠道不存在。', 404)
+  if (action === 'remove') {
+    await db.prepare('DELETE FROM api_channels WHERE id=?').bind(id).run()
+    return json({ ok: true })
+  }
+  if (!allowed.includes(row.base))
+    throw new ApiError('地址已移出允许列表。', 403)
+  const box = await vault(env, id, row.base)
+  if (action === 'rotate') {
+    await db
+      .prepare('UPDATE api_channels SET ciphertext=? WHERE id=?')
+      .bind(await box.seal(String(key)), id)
+      .run()
+    return json({ ok: true })
+  }
+  const token = await box.open(row.ciphertext)
+  const sim = row.base === five
+  if (action === 'test' || action === 'balance') {
+    const balance = sim
+      ? (await fivesimProfile({ ...env, FIVESIM_API_TOKEN: token })).balance
+      : amount((await read(row.base, '/me', token)).wallet_balance)
+    return json(action === 'test' ? { connected: true } : { balance })
+  }
+  if (action !== 'products') throw new ApiError('只支持只读查询。')
+  if (sim) {
+    if (typeof country !== 'string' || !/^[a-z]{2,40}$/.test(country))
+      throw new ApiError('请填写英文国家代码。')
+    const data = await read(five, '/guest/prices?country=' + country)
+    if (!Object.keys(data).length) return json({ products: [] })
+    const products = Object.entries(record(data[country])).flatMap(
+      ([name, operators]) =>
+        Object.entries(record(operators)).map(([code, value]) => {
+          const quote = record(value)
+          return product(name, code, quote.cost, quote.count)
+        }),
+    )
+    return json({ products })
+  }
+  const { services } = await read(row.base, '/products', token)
+  if (!Array.isArray(services)) invalid()
+  const products = services.map((value) => {
+    const item = record(value)
+    return product(item.name, item.service_id, item.price, item.stock)
+  })
+  if (products.some((p) => p.name.includes(token) || p.code.includes(token)))
+    invalid()
+  return json({ products })
+}
