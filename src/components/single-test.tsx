@@ -89,7 +89,7 @@ export function SingleTest({
         {closed ? (
           <>
             <h3>订单已取消</h3>
-            <p>5SIM 已确认退号。卡密仍在使用中，尚未核销。退款以渠道流水为准。</p>
+            <p>5SIM 已确认退号。未收到验证码可回到商品页，用原卡继续取号。退款以渠道流水为准。</p>
           </>
         ) : ended ? (
           <>
@@ -100,7 +100,7 @@ export function SingleTest({
           <>
             <h3>墨西哥 · 卡密已验证</h3>
             <SmsQuote id={order.id} version={order.version} />
-            <p>限取 1 个真实号码，最高 0.5 渠道原币。仅测试取号与取消。</p>
+            <p>本次取号最高扣 0.5 渠道原币。请确认后再获取号码。</p>
             <Button
               className="primary-action"
               disabled={busy}

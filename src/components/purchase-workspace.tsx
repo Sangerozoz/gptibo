@@ -32,7 +32,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
     return <section className="purchase-workspace page-width reveal-in delay-1" aria-label="接码卡密兑换" id="subscriptions">
       <div className="product-area">
         <div className="product-heading"><ProductMark productId={product.id} /><div><h2>{product.name}</h2><p>单次短信接码</p></div></div>
-        <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>{singleTest ? '输入卡密，查看对应国家和使用状态。' : '输入卡密后自动匹配国家，在订单中获取手机号和验证码。'}</p></div>
+        <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>{singleTest ? '输入卡密后自动匹配国家，验卡通过后手动取号。' : '输入卡密后自动匹配国家，在订单中获取手机号和验证码。'}</p></div>
         <div className="plan-label"><span>{singleTest ? '卡密国家' : '支持国家'}</span><span>无需手动选择</span></div>
         <div className="sms-countries">
           {smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
@@ -85,7 +85,7 @@ function ReturnedCardForm() {
     finally{setBusy(false)}
   }
   return <>
-    <SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify} hint="本次取号已结束。验卡可查看使用状态，不扣费、不分配新号码。"/>
+    <SmsCodeForm singleTest disabled={busy} label={busy?'正在验证…':'验证卡密'} redeem={verify} hint="上游订单已结束，尚未确认退号。请先核对订单状态。"/>
     {message && <p role="status" className="mt-4 break-all">{message}</p>}
   </>
 }

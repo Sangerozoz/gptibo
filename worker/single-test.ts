@@ -15,6 +15,22 @@ type Trial = {
   supplier_id: number | null
   updated: number
 }
+// Recheck only the previous receipt. No purchase is made during redemption.
+export async function checkRetry(env: Env, cardId: string) {
+  const previous = await env.INTEREST_DB
+    .prepare('SELECT * FROM local_single_test WHERE card_id=?')
+    .bind(cardId)
+    .first<Trial>()
+  if (previous?.phase === 'ready') return
+  if (previous?.phase !== 'cancelled' || !previous.supplier_id)
+    throw new ApiError('上笔订单尚未确认取消。',409)
+  const order = await fivesimCheck(await singleTestAuth(env,previous.channel_id),previous.supplier_id)
+  if (order.status !== 'CANCELED' || order.country !== 'mexico' || order.product !== 'openai')
+    throw new ApiError('上游未确认退号，请核对原订单。',409)
+  if (order.sms.some(message=>message.code.trim()))
+    throw new ApiError('原订单已有验证码，请核对核销状态。',409)
+}
+
 export async function singleTest(
   env: Env,
   o: Order,

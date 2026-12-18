@@ -128,6 +128,12 @@ export async function smsCards(request: Request, env: Env) {
       LEFT JOIN sms_demo_purchases a ON a.order_id=p.order_id AND a.phone=p.phone AND a.order_version=p.seq
       WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
       .bind(id).all<{orderId:string;phone:string|null;realId?:number}>()
+    const archived=await db.prepare('SELECT order_id,supplier_id,issued_phone FROM local_cancelled_allocations WHERE card_id=?').bind(id).all<{order_id:string;supplier_id:number;issued_phone:string|null}>()
+    const records=new Map(archived.results.map(r=>[r.order_id,r]))
+    for(const item of usage.results){
+      const previous=records.get(item.orderId)
+      if(previous){item.realId=previous.supplier_id;item.phone=previous.issued_phone}
+    }
     const trial=await db.prepare('SELECT order_id,supplier_id,issued_phone,channel_id FROM local_single_test WHERE card_id=? AND supplier_id IS NOT NULL').bind(id).first<{order_id:string;supplier_id:number;issued_phone:string|null;channel_id:string}>()
     const entry=trial && usage.results.find(u=>u.orderId===trial.order_id)
     if(trial && entry){

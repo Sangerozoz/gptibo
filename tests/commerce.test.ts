@@ -3067,15 +3067,16 @@ for (const lost of [true,false]) test('Single local trial: provider-confirmed ca
   const gen=await s.request('/api/admin/sms-cards',{action:'generate',trial:true,totp:await s.code(),country:'MX',count:1,days:1,prefix:''},s.admin)
   assert.equal(gen.status,200,await gen.clone().text())
   const {codes:[cdk]}=await gen.json()
-  const order=await s.request('/api/orders',{email:'user@example.test',plan:'codex-sms-once',expectedPrice:Math.min(...Object.values((await (await s.request('/api/catalog')).json()).plans.find(p=>p.id==='codex-sms-once').smsPrices) as number[]),key:crypto.randomUUID()},cookie)
+  const createTrial=async()=> s.request('/api/orders',{email:'user@example.test',plan:'codex-sms-once',expectedPrice:Math.min(...Object.values((await (await s.request('/api/catalog')).json()).plans.find(p=>p.id==='codex-sms-once').smsPrices) as number[]),key:crypto.randomUUID()},cookie)
+  const order=await createTrial()
   assert.equal(order.status,201,await order.clone().text())
   const {order:{id}}=await order.json()
-  let purchases=0,cancels=0
+  let purchases=0,cancels=0,hasCode=false
   t.mock.method(globalThis,'fetch',async(url:string)=>{
     if(url==='https://5sim.net/v1/user/buy/activation/mexico/any/openai?maxPrice=0.5')purchases++
     else if(url.endsWith('/cancel/12345')){cancels++;if(lost)throw Error('lost reply')}
     else assert.ok(url.endsWith('/check/12345'))
-    return Response.json({id:12345,phone:'+521234567890',country:'mexico',product:'openai',price:0.22,expires:'2030-01-01T00:00:00Z',status:cancels?'CANCELED':'PENDING',sms:[]})
+    return Response.json({id:purchases>1?12346:12345,phone:'+521234567890',country:'mexico',product:'openai',price:0.22,expires:'2030-01-01T00:00:00Z',status:cancels&&purchases===1?'CANCELED':'PENDING',sms:hasCode?[{code:'1234',text:'',sender:'',date:''}]:[]})
   })
   const post=(action:string,version:number,confirmed?:number,auth=cookie)=>s.request('/api/orders/'+id+'/demo-actions',{action,version,confirmed,cdk},auth)
   const pay=await post('pay',0)
@@ -3115,5 +3116,26 @@ for (const lost of [true,false]) test('Single local trial: provider-confirmed ca
   const verify=await s.request('/api/admin/sms-cards',{action:'verify-returned',cdk},s.admin)
   assert.equal((await verify.json()).orderId,id)
   assert.equal(purchases,1)
+  const next=await createTrial()
+  assert.equal(next.status,201,await next.clone().text())
+  const nextId=(await next.json()).order.id
+  const again=(action:string,version:number)=>s.request('/api/orders/'+nextId+'/demo-actions',{action,version,confirmed:0.5,cdk},cookie)
+  hasCode=true
+  assert.equal((await again('pay',0)).status,409)
+  hasCode=false
+  const retry=await again('pay',0)
+  assert.equal(retry.status,200,await retry.clone().text())
+  assert.equal((await retry.json()).order.trialPhase,'ready')
+  assert.equal(purchases,1)
+  assert.equal((await post('trial-buy',3,0.5)).status,409)
+  const second=await again('trial-buy',1)
+  assert.equal(second.status,200,await second.clone().text())
+  assert.equal((await second.json()).id,12346)
+  assert.equal((await again('trial-buy',2)).status,409)
+  assert.equal(purchases,2)
+  const history=await (await s.request('/api/admin/sms-cards',{action:'history',id:used[0].id},s.admin)).json()
+  assert.deepEqual(history.usage.map(u=>u.realId).sort(),[12345,12346])
+  const original=await s.request('/api/orders/'+id,undefined,cookie)
+  assert.equal((await original.json()).order.trialPhase,'cancelled')
   assert.equal(cancels,1)
 })

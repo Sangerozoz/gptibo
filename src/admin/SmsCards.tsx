@@ -266,7 +266,7 @@ export function SmsCards({revision}:{revision:number}) {
               <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
-            {country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">仅限当前管理员在商城手动取号一次，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
+            {country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，每次单独确认，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
             <label className="grid gap-2 text-sm">身份验证器动态码
               <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required/>
             </label>
