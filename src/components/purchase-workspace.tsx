@@ -1,3 +1,4 @@
+import { smsCountries, type SmsCountry } from '@/lib/sms-country'
 import { MembershipScene } from './membership-scene'
 import { ArrowDown, ArrowRight, Check, ChevronRight, CircleHelp, LockKeyhole, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import { Badge } from './ui/badge'
@@ -33,11 +34,11 @@ export function PurchaseWorkspace({ smsPrices, smsCountry, setSmsCountry, produc
             <div className="plan-label"><span>{smsPrices ? '选择国家' : '选择适合你的计划'}</span><span>{isXGift ? '一次购买' : isEmail ? '一次购买 · ' + product.quantity : isSms ? '按次购买' : '按月订阅'}</span></div>
             {smsPrices ?
               <RadioGroup value={smsCountry} onValueChange={v => { if (v === 'GB' || v === 'MX') setSmsCountry?.(v) }} className="sms-countries" aria-label="选择国家">
-                {(['GB', 'MX'] as const).map(code => {
-                  const name = code === 'GB' ? '英国' : '墨西哥'
+                {(Object.keys(smsCountries) as SmsCountry[]).map(code => {
+                  const {name,flag} = smsCountries[code]
                   return <label key={code} className={smsCountry === code ? 'is-selected' : ''}>
                     <RadioGroupItem value={code} disabled={!plan.enabled} aria-label={name} />
-                    <span aria-hidden="true">{code === 'GB' ? '🇬🇧' : '🇲🇽'}</span>
+                    <span aria-hidden="true">{flag}</span>
                     <strong>{name}</strong>
                     <div>¥{(smsPrices[code] / 100).toFixed(2)} <small>/ 次</small></div>
                   </label>

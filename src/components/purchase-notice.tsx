@@ -1,3 +1,4 @@
+import { countryLabel } from '@/lib/sms-country'
 import type { RefObject } from 'react'
 import { ArrowRight, Info } from 'lucide-react'
 import { Button } from './ui/button'
@@ -42,7 +43,7 @@ export function PurchaseNotice({ smsCountry, plan, purchaseNote, supportsWarrant
   return <>
       <DialogHeader>
         <DialogTitle ref={titleRef} tabIndex={-1}>下单须知</DialogTitle>
-        <DialogDescription>{product.name} · {ORDER_PLANS.find(item => item.id === plan)?.name}{smsCountry === 'GB' ? ' · 英国' : smsCountry === 'MX' ? ' · 墨西哥' : ''}</DialogDescription>
+        <DialogDescription>{product.name} · {ORDER_PLANS.find(item => item.id === plan)?.name}{smsCountry ? ' · ' + countryLabel(smsCountry) : ''}</DialogDescription>
       </DialogHeader>
       <div className="purchase-notice-body">
         <div className="purchase-notice-emphasis"><Info size={16} aria-hidden="true" /><strong>{notice.emphasis}</strong></div>

@@ -1,3 +1,4 @@
+import { countryLabel } from '@/lib/sms-country'
 import { CdkPayment } from './cdk-payment'
 import { AsyncButton, PaymentConfirmed, RequestNotice } from './payment-feedback'
 import { useEffect, useRef, useState } from 'react'
@@ -33,15 +34,15 @@ function useRefreshAtExpiry(seconds: number, onUpdated: CheckoutProps['onUpdated
   }, [seconds])
 }
 
-function ClaimWindow({ card, deadline, onUpdated, pendingAction, action }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  card: boolean; deadline?: number; action: (action: OrderAction) => void
+function ClaimWindow({ country, card, deadline, onUpdated, pendingAction, action }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
+  country: string; card: boolean; deadline?: number; action: (action: OrderAction) => void
 }) {
   const left = useClock()
   const seconds = deadline ? left(deadline) : Infinity
   useRefreshAtExpiry(seconds, onUpdated)
   if (!seconds) return <p role="status">领取已超时，正在确认订单状态…</p>
   return <>
-    <PaymentConfirmed>{card ? '卡密已锁定' : '模拟付款成功'}</PaymentConfirmed>
+    <PaymentConfirmed>{country && country + ' · '}{card ? '卡密已锁定' : '模拟付款成功'}</PaymentConfirmed>
     <div className="result-body">
       <div className="result-icon"><Phone size={30} strokeWidth={1.5} /></div>
       <h3>{deadline ? <>首号预留剩余 <span role="timer">{format(seconds)}</span></> : '领取测试号码'}</h3>
@@ -95,14 +96,14 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
     <Button className="primary-action sms-result-action" onClick={onOrders}>查看我的订单 <ArrowRight /></Button>
   </div></div>
   return <div className="sms-checkout">
-    {order.smsPhone && (!order.smsDemo || order.status === 'session') && !['pending', 'cancelled'].includes(order.status) && <div className="sms-phone-panel"><div className="sms-phone-caption"><span><Phone size={14} />本次手机号</span><span>测试号码</span></div><div className="sms-phone-value"><strong>{order.smsPhone}</strong><CopyButton iconOnly variant="ghost" value={order.smsPhone!} label="复制测试手机号" /></div><p>测试用号码，不能接收真实短信。</p></div>}
+    {order.smsPhone && (!order.smsDemo || order.status === 'session') && !['pending', 'cancelled'].includes(order.status) && <div className="sms-phone-panel"><div className="sms-phone-caption"><span><Phone size={14} />{order.smsCountry ? <strong className="text-sm text-foreground">{countryLabel(order.smsCountry)}</strong> : '本次手机号'}</span><span>测试号码</span></div><div className="sms-phone-value"><strong>{order.smsPhone}</strong><CopyButton iconOnly variant="ghost" value={order.smsPhone!} label="复制测试手机号" /></div><p>测试用号码，不能接收真实短信。</p></div>}
     {error && <p role="alert" className="copy-error">{error}</p>}
     {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
       {order.status === 'pending' && <>
         <CdkPayment key={order.id} order={order} redeem={code => { if (!busy) onAction(order.id, 'pay', code) }} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
       </>}
-      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
+      {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow country={countryLabel(order.smsCountry)} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsDemo && <NumberWindow card={card} key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsPhone && !order.smsDemo && <>
         <p className="sms-query-description">手机号已保留在这笔订单中。点击「查询结果」查看短信状态与验证码。</p>

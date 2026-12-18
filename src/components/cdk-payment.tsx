@@ -1,3 +1,4 @@
+import { countryLabel } from '@/lib/sms-country'
 import { useState } from 'react'
 import type { ServerOrder } from '@/lib/use-store'
 import { Input } from '@/components/ui/input'
@@ -11,7 +12,7 @@ export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (co
       if (code.trim()) redeem(code.trim())
     }}>
       <div className="field-group">
-        <label htmlFor="checkout-code">{order.smsCountry === 'MX' ? '墨西哥' : '英国'} · 单次接码卡密</label>
+        <label htmlFor="checkout-code">{countryLabel(order.smsCountry) || 'Codex 接码'} · 单次接码卡密</label>
         <Input id="checkout-code" placeholder="请输入对应国家的卡密" autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} required />
         <p>收到验证码后核销，整单超时未收码可再次使用原卡密。</p>
       </div>

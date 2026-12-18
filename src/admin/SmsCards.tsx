@@ -1,3 +1,4 @@
+import { defaultSmsCountry, countryLabel, smsCountries } from '@/lib/sms-country'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage } from '@/lib/api'
@@ -5,17 +6,17 @@ import { useResource } from '@/lib/use-resource'
 import { AdminSelect } from './AdminSelect'
 
 const endpoint = '/api/admin/sms-cards'
-const countries = { GB:'英国', MX:'墨西哥' }
+const countries = { MX:countryLabel('MX'), GB:countryLabel('GB') }
 const statuses = { available:'可兑换', locked:'使用中', used:'已核销' }
 type Card = {
-  id:string; country:keyof typeof countries; status:keyof typeof statuses
+  id:string; country:keyof typeof smsCountries; status:keyof typeof statuses
   suffix:string; createdAt:number; orderId:string|null
 }
 
 export function SmsCards({revision}:{revision:number}) {
   const [refresh,setRefresh] = useState(0)
   const {data,error,loading} = useResource<{cards:Card[]}>(endpoint,revision+refresh)
-  const [country,setCountry] = useState('GB')
+  const [country,setCountry] = useState<string>(defaultSmsCountry)
   const [busy,setBusy] = useState(false)
   const [code,setCode] = useState('')
   const [message,setMessage] = useState('')
