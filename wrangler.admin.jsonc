@@ -8,6 +8,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
+    "PUBLIC_SITE_ORIGIN": "https://opensun-admin.sangerxo.workers.dev",
     "ORDER_TESTING_ENABLED": "false",
     "PARTNER_MODE_ENABLED": "false",
     "EMAIL_PRODUCTS_ENABLED": "false",

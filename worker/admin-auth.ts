@@ -24,8 +24,13 @@ export async function requireAdmin(request: Request, env: Env) {
   if (!session || session.expires_at <= Date.now() || session.credential_version !== await credentialVersion(env)) throw new ApiError('登录已过期，请重新登录。', 401)
 }
 async function reserveAttempt(env: Env, key: string, now: number, maximum: number, duration = 15 * 60000) {
-  const limit = await env.INTEREST_DB.prepare('INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END RETURNING attempts').bind(key, now + duration, now, now).first<{ attempts: number }>()
-  if (!limit || limit.attempts > maximum) throw new ApiError('操作过于频繁，请稍后重试。', 429)
+  const limit = await env.INTEREST_DB.prepare('INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END RETURNING attempts,reset_at').bind(key, now + duration, now, now).first<{ attempts: number; reset_at: number }>()
+  if (!limit) throw new ApiError('操作过于频繁，请稍后重试。', 429)
+  if (limit.attempts > maximum) {
+    const seconds = Math.max(1, Math.ceil((limit.reset_at - now) / 1000))
+    const delay = seconds > 60 ? Math.ceil(seconds / 60) + ' 分钟' : seconds + ' 秒'
+    throw new ApiError('操作过于频繁，请在 ' + delay + ' 后重试。', 429)
+  }
 }
 export async function authRoute(request: Request, env: Env, path: string) {
   if (path === '/api/admin/session' && request.method === 'GET') {

@@ -2116,3 +2116,29 @@ test('Production catalog follows authenticated updates without exposing private 
   assert.equal((await publicRead('/catalog','POST')).status,405)
   for(const path of ['/api/orders','/api/admin/plans','/api/payments','/api/fivesim']) assert.equal((await publicRead(path)).status,404)
 })
+
+test('Production admin config renders login mail before submitting to a stubbed provider', async t => {
+  const {default: admin} = await import('../worker/admin-production.ts')
+  const config = JSON.parse(readFileSync(new URL('../wrangler.admin.jsonc',import.meta.url),'utf8'))
+  const {env} = await setup(true)
+  delete env.PUBLIC_SITE_ORIGIN
+  Object.assign(env,config.vars,{RESEND_API_KEY:'stub',RESEND_FROM:'sender@example.invalid'})
+  const origin = 'https://opensun-admin.sangerxo.workers.dev'
+  let count = 0
+  t.mock.method(globalThis,'fetch',async (url:string,options:RequestInit) => {
+    assert.equal(url,'https://api.resend.com/emails')
+    const mail = JSON.parse(String(options.body))
+    assert.deepEqual(mail.to,[env.ADMIN_EMAIL])
+    assert.ok(mail.html.includes(origin + '/email-logo.png'))
+    count++
+    return Response.json({id:'stub'})
+  })
+  const send = () => admin.fetch(new Request(origin+'/api/admin/login/email-code',{
+    method:'POST', headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:env.ADMIN_USERNAME})
+  }),env)
+  assert.equal((await send()).status,200)
+  const retry = await send()
+  assert.equal(retry.status,429)
+  assert.match(await retry.text(),/秒/)
+  assert.equal(count,1)
+})
