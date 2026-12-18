@@ -26,3 +26,12 @@ test('closed partner mode removes the whole agent group and keeps everyday pages
   assert.equal(groups[0].items[0].id, 'overview')
   assert.equal(groups.at(-1)?.items.at(-1)?.id, 'security')
 })
+
+test('local SMS cards follow products in the store group only', () => {
+  for (const partnerMode of [true, false]) {
+    const groups = getAdminNavigation(partnerMode, true)
+    const store = groups.find(group => group.id === 'store')!.items
+    assert.deepEqual(store[store.findIndex(item => item.id === 'products') + 1], {id:'sms-cards', label:'接码卡密'})
+    assert.equal(groups.flatMap(group => group.items).filter(item => item.id === 'sms-cards').length, 1)
+  }
+})

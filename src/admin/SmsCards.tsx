@@ -15,7 +15,7 @@ type Card = {
 
 export function SmsCards({revision}:{revision:number}) {
   const [refresh,setRefresh] = useState(0)
-  const {data,error,loading} = useResource<{cards:Card[]}>(endpoint,revision+refresh)
+  const {data,error} = useResource<{cards:Card[]}>(endpoint,revision+refresh)
   const [country,setCountry] = useState<string>(defaultSmsCountry)
   const [busy,setBusy] = useState(false)
   const [code,setCode] = useState('')
@@ -42,10 +42,10 @@ export function SmsCards({revision}:{revision:number}) {
     } catch { setMessage('请选中卡密手动复制。') }
   }
 
-  return <section className="integration-service-section">
-    <div className="integration-section-title flex-wrap gap-3">
-      <div><h2>Codex 接码卡密 · 本地模拟</h2><p>仅限所选国家。收到验证码后核销，超时未收到则退回。</p></div>
-      <Button variant="outline" disabled={busy || loading} onClick={()=>setRefresh(v=>v+1)}>刷新</Button>
+  return <section className="admin-panel p-5">
+    <div className="grid gap-2">
+      <h2 className="text-sm font-semibold">生成卡密 · 本地模拟</h2>
+      <p className="admin-subtle">收到验证码后核销，整单超时未收码则退回。</p>
     </div>
     <div className="flex flex-wrap items-center gap-3 my-4">
       <AdminSelect label="卡密国家" options={Object.entries(countries).map(([value,label])=>({value,label}))}
@@ -61,7 +61,7 @@ export function SmsCards({revision}:{revision:number}) {
       </div>
     </div>}
     {(message || error) && <p className="admin-error" role="alert">{message || error}</p>}
-    {data && (data.cards.length ? <div className="admin-table-scroll max-h-80 overflow-auto">
+    {data && (data.cards.length ? <div className="admin-table-scroll overflow-auto">
       <table className="admin-table"><thead><tr>
         <th>卡密尾号</th><th>国家</th><th>状态</th><th>订单号</th><th>生成时间</th>
       </tr></thead><tbody>{data.cards.map(card=><tr key={card.id}>
