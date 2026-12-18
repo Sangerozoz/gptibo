@@ -116,12 +116,14 @@ export async function smsCards(request: Request, env: Env) {
   if (data.action==='state' && (state==='enabled'||state==='disabled'||state==='banned')) {
     const auditId=crypto.randomUUID()
     await db.batch([
-      db.prepare("UPDATE sms_cards SET state=? WHERE id=? AND state!='banned' AND state!=?").bind(state,id,state),
+      db.prepare(`UPDATE sms_cards SET state=? WHERE id=? AND state!='banned' AND state!=?
+        AND (expires_at IS NULL OR expires_at>?)
+        AND (status='available' OR (status='locked' AND ?='banned'))`).bind(state,id,state,now,state),
       db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-card-state',?,?,? WHERE changes()=1")
         .bind(auditId,id,state,now)
     ])
     if (!await db.prepare('SELECT id FROM admin_audit WHERE id=?').bind(auditId).first())
-      throw new ApiError('卡密已封禁或状态已变更，请刷新。',409)
+      throw new ApiError('当前卡密状态不允许此操作，请刷新。',409)
     return json({ok:true})
   }
   throw new ApiError('操作无效。')

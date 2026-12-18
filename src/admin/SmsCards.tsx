@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { Copy, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,13 @@ export function SmsCards({revision}:{revision:number}) {
   const params = new URLSearchParams({page:String(page)})
   for (const [key,value] of Object.entries(query)) if (value) params.set(key,value)
   const {data,error,loading} = useResource<Cards>(endpoint+'?'+params,revision+refresh)
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    const next=Math.min(...(data?.cards ?? []).map(c=>c.expiresAt ?? Infinity).filter(t=>t>now))
+    if (!Number.isFinite(next)) return
+    const timer=window.setTimeout(()=>setNow(Date.now()),Math.min(2147483647,Math.max(1,next-Date.now())))
+    return ()=>window.clearTimeout(timer)
+  },[data,now])
   const [country,setCountry] = useState<string>(defaultSmsCountry)
   const [busy,setBusy] = useState(false)
   const [modal,setModal] = useState<Modal>()
@@ -133,24 +140,23 @@ export function SmsCards({revision}:{revision:number}) {
         <th>卡密 / 订单号</th><th>国家</th><th>使用状态</th><th>启用</th><th>到期 / 生成时间</th><th>操作</th>
       </tr></thead><tbody>
       {data?.cards.map(card=>{
-        const expired=card.expiresAt!==null && card.expiresAt<=Date.now()
+        const expired=card.expiresAt!==null && card.expiresAt<=Math.max(now,Date.now())
         const enabled=card.state==='enabled'
+        const inactive=expired || card.status==='used' || card.state==='banned'
         return <tr key={card.id}>
           <td><div className="flex items-center gap-1"><code>{masked(card)}</code>
             <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}><Copy size={14}/></Button>
           </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
-          <td>{statuses[card.status]}{expired && ' · 已过期'}
+          <td>{statuses[card.status]}{card.state==='banned' && ' · 已封禁'}{expired && ' · 已过期'}
             {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
           </td>
-          <td>{card.state==='banned' ? '已封禁' : <Switch aria-label={'启用 '+masked(card)} checked={enabled}
-            disabled={busy || loading} onCheckedChange={value=>change(card,value?'enabled':'disabled')} />}</td>
+          <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={enabled}
+            disabled={busy || loading || inactive || card.status==='locked'} onCheckedChange={value=>change(card,value?'enabled':'disabled')} /></td>
           <td>{card.expiresAt ? date(card.expiresAt) : '长期有效'}<span className="block mt-1 text-muted-foreground">{date(card.createdAt)}</span></td>
           <td><div className="flex gap-2 items-center">
             <Button variant="outline" disabled={busy || !card.copyable} onClick={()=>copyCard(card)}>复制卡密</Button>
-            {card.state!=='banned' && <>
-              <Button variant="ghost" className="text-destructive" disabled={busy} onClick={()=>open({kind:'ban',card})}>封禁</Button>
-            </>}
+            <Button variant="ghost" className="text-destructive disabled:text-muted-foreground" disabled={busy || loading || inactive} onClick={()=>open({kind:'ban',card})}>封禁</Button>
           </div></td>
         </tr>
       })}
@@ -206,7 +212,7 @@ export function SmsCards({revision}:{revision:number}) {
           </DialogHeader>
           {feedback}
           <div className="flex justify-end gap-3"><Button variant="outline" disabled={busy} onClick={()=>open()}>取消</Button>
-            <Button variant="destructive" disabled={busy} onClick={()=>change(modal.card,'banned')}>确认封禁</Button></div>
+            <Button variant="destructive" disabled={busy || (modal.card.expiresAt!==null && modal.card.expiresAt<=Math.max(now,Date.now()))} onClick={()=>change(modal.card,'banned')}>确认封禁</Button></div>
         </>}
       </DialogContent>
     </Dialog>

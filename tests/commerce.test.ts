@@ -2274,6 +2274,10 @@ test('Local cards: concurrent lock, acquire, cooldown, swap and single consumpti
   assert.equal((await s.redeem(orders[1-i].id)).status,409)
   const usedCard=(await s.list())[0]
   assert.equal(usedCard.status,'used')
+  for (const state of ['disabled','banned']) {
+    assert.equal((await s.request('/api/admin/sms-cards',{action:'state',id:usedCard.id,state},s.admin)).status,409)
+  }
+  assert.equal((await s.request('/api/admin/sms-cards',{action:'copy',id:usedCard.id},s.admin)).status,200)
   const history={action:'history',id:usedCard.id}
   assert.notEqual((await s.request('/api/admin/sms-cards',history,s.buyer)).status,200)
   const {usage}=await (await s.request('/api/admin/sms-cards',history,s.admin)).json()
@@ -2357,11 +2361,16 @@ test('Local cards: disabled, expired, re-enabled, locked and permanently banned'
   assert.equal((await s.redeem(order.id)).status,409)
   assert.equal((await state('enabled')).status,200)
   s.db.exec('UPDATE sms_cards SET expires_at=1')
+  assert.equal((await state('disabled')).status,409)
+  assert.equal((await state('banned')).status,409)
+  assert.equal((await s.request(path,{action:'copy',id},s.admin)).status,200)
   assert.equal((await s.redeem(order.id)).status,409)
   assert.equal((await (await s.request(path+'?state=expired',undefined,s.admin)).json()).total,1)
   s.db.exec('UPDATE sms_cards SET expires_at=NULL')
   assert.equal((await s.redeem(order.id)).status,200)
+  assert.equal((await state('disabled')).status,409)
   assert.equal((await state('banned')).status,200)
+  assert.equal((await s.request(path,{action:'copy',id},s.admin)).status,200)
   assert.equal((await s.act(order.id,'expire-demo',1)).status,200)
   assert.equal((await s.list())[0].state,'banned')
   assert.equal((await state('enabled')).status,409)
