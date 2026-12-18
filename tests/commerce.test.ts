@@ -1,3 +1,5 @@
+import { getOrder } from '../worker/order-state.ts'
+import { demoTransition, sweepDemo } from '../worker/sms-demo.ts'
 import { seedAdminEmailCode } from './admin-email-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -2504,4 +2506,134 @@ test('Re-enable permits swap; banning reclaims only the current number and rejec
   assert.equal((await s.act(s.id,'receive-demo',3)).status,409)
   assert.equal((await s.control('banned')).status,409)
   assert.equal(s.returns(),2)
+})
+
+// Each case owns a fresh in-memory database. No provider, production data or real timers.
+type SmsFlow = Awaited<ReturnType<typeof assignedCard>>
+function assertSmsLedger(s:SmsFlow,issued:number,returned:number) {
+  const count=(kind:string)=>s.db.prepare('SELECT count(*) n FROM sms_demo_ledger WHERE order_id=? AND kind=?').get(s.id,kind)!.n
+  assert.equal(count('issue'),issued)
+  assert.equal(count('return'),returned)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM risk_spend WHERE order_id=? AND hold_until IS NULL').get(s.id)!.n,issued)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM refund_cases WHERE order_id=?').get(s.id)!.n,0)
+}
+
+for (const country of ['MX','GB'] as const) {
+  for (const state of ['disabled','banned'] as const) {
+    test(`SMS flow: ${country} ${state} before first claim releases reservation without buying`,async()=>{
+      const s=await cardStore(country)
+      const response=await s.redeem((await s.sms()).id)
+      const {order}=await response.json()
+      assert.equal(order.smsCountry,country)
+      const id=(await s.list())[0].id
+      assert.equal((await s.request('/api/admin/sms-cards',{action:'state',id,state},s.admin)).status,200)
+      assert.equal((await s.act(order.id,'acquire-phone',1)).status,409)
+      if (state==='disabled') s.db.prepare('UPDATE orders SET demo_claim_until=1 WHERE id=?').run(order.id)
+      await sweepDemo(s.env)
+      const current=await getOrder(s.env,order.id)
+      assert.equal(current.status,'failed')
+      assert.equal((await s.list())[0].state,state)
+      assert.equal(s.db.prepare('SELECT count(*) n FROM sms_demo_ledger WHERE order_id=?').get(order.id)!.n,0)
+      assert.equal(s.db.prepare('SELECT hold_until FROM risk_spend WHERE order_id=?').get(order.id)!.hold_until,0)
+    })
+  }
+}
+
+for (const deadline of ['demo_phone_until','demo_until'] as const) {
+  test('SMS flow: late receipt after '+deadline+' cannot consume a disabled card',async()=>{
+    const s=await assignedCard()
+    s.db.prepare('UPDATE orders SET '+deadline+'=? WHERE id=?').run(Date.now()-1,s.id)
+    await s.act(s.id,'receive-demo',2)
+    await Promise.all([s.read(),s.read(),sweepDemo(s.env)])
+    assert.equal((await s.read()).smsCardStatus,'returned')
+    assert.equal((await s.list())[0].state,'disabled')
+    assert.equal(s.db.prepare('SELECT count(*) n FROM sms_card_phones WHERE demo_code IS NOT NULL').get()!.n,0)
+    assertSmsLedger(s,1,1)
+  })
+}
+
+for (const action of ['receive-demo','replace-demo'] as const) {
+  test('SMS flow: ban wins against in-flight '+action,async()=>{
+    const s=await assignedCard()
+    await s.control('enabled')
+    const stale=await getOrder(s.env,s.id)
+    assert.equal((await s.control('banned')).status,200)
+    await assert.rejects(demoTransition(s.env,stale,action))
+    assert.equal((await s.read()).smsCardStatus,'banned')
+    assert.equal((await s.control('enabled')).status,409)
+    assertSmsLedger(s,1,1)
+  })
+}
+
+test('SMS flow: disabling after swap precheck blocks allocation and preserves current receipt',async()=>{
+  const s=await assignedCard()
+  await s.control('enabled')
+  const stale=await getOrder(s.env,s.id)
+  await s.control('disabled')
+  await assert.rejects(demoTransition(s.env,stale,'replace-demo'),/sms_card_unavailable/)
+  assert.equal((await s.read()).smsPhone,s.first.smsPhone)
+  assert.equal((await demoTransition(s.env,stale,'receive-demo')).status,'success')
+  assert.equal((await s.list())[0].status,'used')
+  assertSmsLedger(s,1,0)
+})
+
+test('SMS flow: receipt wins against ban and a second simultaneous receipt',async()=>{
+  const s=await assignedCard()
+  const replies=await Promise.all([s.act(s.id,'receive-demo',2),s.act(s.id,'receive-demo',2)])
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  assert.equal((await s.control('banned')).status,409)
+  assert.equal((await s.read()).smsCardStatus,'used')
+  assert.equal(s.db.prepare("SELECT count(*) n FROM order_events WHERE order_id=? AND to_status='success'").get(s.id)!.n,1)
+  assertSmsLedger(s,1,0)
+})
+
+test('SMS flow: concurrent ban and receipt produce exactly one terminal outcome',async()=>{
+  const s=await assignedCard()
+  const pair=await Promise.all([s.control('banned'),s.act(s.id,'receive-demo',2)])
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,409])
+  const banned=pair[0].status===200
+  assert.equal((await s.read()).smsCardStatus,banned?'banned':'used')
+  assert.equal(s.db.prepare('SELECT count(*) n FROM sms_card_phones WHERE demo_code IS NOT NULL').get()!.n,banned?0:1)
+  assertSmsLedger(s,1,banned?1:0)
+})
+
+test('SMS flow: repeated pause cycles do not extend timers, replenish swaps or spend budget',async()=>{
+  const s=await assignedCard()
+  const before=await getOrder(s.env,s.id)
+  for(let i=0;i<3;i++){
+    await s.control('enabled')
+    await s.control('disabled')
+    assert.equal((await s.act(s.id,'replace-demo',2)).status,409)
+  }
+  const after=await getOrder(s.env,s.id)
+  for(const key of ['demo_next','demo_phone_until','demo_until','demo_left','sms_phone'] as const)
+    assert.equal(after[key],before[key])
+  assertSmsLedger(s,1,0)
+})
+
+test('SMS flow: stale number cannot submit a code after swapping and disabling',async()=>{
+  const s=await assignedCard()
+  await s.control('enabled')
+  assert.equal((await s.act(s.id,'replace-demo',2)).status,200)
+  await s.control('disabled')
+  assert.equal((await s.act(s.id,'receive-demo',2)).status,409)
+  assert.equal((await s.act(s.id,'receive-demo',3)).status,200)
+  const rows=s.db.prepare('SELECT phone,demo_code FROM sms_card_phones WHERE order_id=? ORDER BY seq').all(s.id)
+  assert.equal(rows[0].phone,s.first.smsPhone)
+  assert.equal(rows[0].demo_code,null)
+  assert.notEqual(rows[1].phone,s.first.smsPhone)
+  assert.equal(rows[1].demo_code,'123456')
+  assertSmsLedger(s,2,1)
+})
+
+test('SMS flow: unrelated buyer cannot view, swap or finish an assigned card',async()=>{
+  const s=await assignedCard()
+  const stranger=(await s.request('/api/orders/client',{})).headers.get('Set-Cookie')!.split(';')[0]
+  assert.notEqual(stranger,s.buyer)
+  const url='/api/orders/'+s.id
+  assert.equal((await s.request(url,undefined,stranger)).status,404)
+  for(const action of ['receive-demo','replace-demo','expire-demo'])
+    assert.equal((await s.request(url+'/demo-actions',{action,version:2},stranger)).status,404)
+  assert.equal((await s.read()).smsPhone,s.first.smsPhone)
+  assertSmsLedger(s,1,0)
 })
