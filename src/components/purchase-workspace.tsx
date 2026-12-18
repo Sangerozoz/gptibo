@@ -26,7 +26,7 @@ export function PurchaseWorkspace({ smsPrices, smsCountry, setSmsCountry, produc
   const isSms = product.id === 'codex-sms'
   return (<section className="purchase-workspace page-width reveal-in delay-1" aria-label={product.name + ' 套餐选择'} id="subscriptions">
           <div className="product-area">
-            <div className="product-topline"><span className="section-kicker">01 / 选择套餐</span><span className="availability"><span />{store.checkoutEnabled && plan.enabled ? '可购买' : '待开放'}</span></div>
+            <div className="product-topline"><span className="section-kicker">01 / 选择套餐</span><span className="availability"><span />{!plan.enabled ? '暂停售卖' : store.checkoutEnabled ? '可购买' : '待开放'}</span></div>
             <div className="product-heading"><ProductMark productId={product.id} /><div><h2>{product.name}</h2><p>{product.tagline}</p></div><Badge variant="outline" className="personal-badge"><UserRound size={12} />{product.badge}</Badge></div>
             <div className="product-pitch"><h3 key={selected} className="state-enter">{plan.subtitle}</h3><p>{plan.renewalOnly ? '本套餐仅支持已有订阅续费，暂不支持新开。' : product.pitch}</p></div>
             {isEmail && !isGmail && <MembershipScene productId={product.id as 'gemini' | 'duolingo'} />}

@@ -55,7 +55,7 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
   }
   const chatgpt = matches('chatgpt', 'ai', 'ChatGPT Plus Pro')
   const gmail = matches('gmail', 'mail', 'Gmail 邮箱账号 email accounts 2FA')
-  const upcoming = import.meta.env.MODE === "showcase" ? [] : UPCOMING_PRODUCTS.filter(p => matches(p.id, 'ai', p.name))
+  const upcoming = UPCOMING_PRODUCTS.filter(p => matches(p.id, 'ai', p.name))
   const memberships = Object.entries(EMAIL_PRODUCTS).filter(([, p]) => p.productId !== 'gmail' && matches(p.productId, p.productId === 'gemini' ? 'ai' : 'learning', p.name + (p.productId === 'duolingo' ? ' Duolingo' : '')))
   const xgift = matches('x-premium', 'tool', 'X Premium 推特 Twitter 会员赠送')
   const xOffers = offers.filter(p => p.product_id === 'x-premium')
@@ -78,12 +78,12 @@ export function ProductCatalog({ onHelp, onOrders, onNavigate, offers, catalogRe
       const open = () => { setInterest(product); setInterestOpen(true) }
       const compact = metadata(product.id)?.cardSize !== 'large'
       return { id: product.id, compact, node: compact
-        ? <Button variant="ghost" className="store-compact" onClick={open}><ProductMark small productId={product.id} /><span><strong>{name}</strong><small>{t('待上架')}</small></span><ChevronRight size={16} /></Button>
+        ? <Button variant="ghost" className="store-compact" disabled={import.meta.env.MODE === 'showcase'} onClick={open}><ProductMark small productId={product.id} /><span><strong>{name}</strong><small>{t('待上架')}</small></span><ChevronRight size={16} /></Button>
         : <article className="store-product">
             <div className="store-product-heading"><h3>{name}</h3></div>
             <p className="store-spec">{copy(product.id, '', t('待上架')).description}</p>
             {art(product.id, <div className="store-symbol-art"><ProductMark productId={product.id} /></div>)}
-            <div className="store-product-bottom"><span>{t('待上架')}</span><button className="store-action" onClick={open}>{t('提醒我')}</button></div>
+            <div className="store-product-bottom"><span>{t('待上架')}</span><button className="store-action" hidden={import.meta.env.MODE === 'showcase'} onClick={open}>{t('提醒我')}</button></div>
           </article> }
     }),
     { id: 'codex-sms', node: sms && <article className="store-product">

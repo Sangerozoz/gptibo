@@ -13,9 +13,10 @@ import { emptyAnnouncement } from '../shared/announcements.ts'
 import { provisionPartner } from '../worker/partner-provision.ts'
 
 const credential = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
-async function setup() {
+async function setup(production = false) {
   const db = new DatabaseSync(':memory:')
-  for (const file of readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()) db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+  for (const file of readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql') && (!production || Number(f.slice(0,4)) <= 48)).sort()) db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+  if (production) db.exec(readFileSync(new URL('../production-migrations/0056_showcase_catalog.sql', import.meta.url),'utf8'))
   const bound = new WeakMap<Statement, { sql: string; values: Value[] }>()
   const env: Env = {
     simulatePaymentForTests: () => true,
@@ -2074,4 +2075,44 @@ test('Resend status is read-only, distinguishes send-only keys and ignores partn
   status = 403
   assert.equal((await check()).status,502)
   assert.equal(calls.mock.callCount(),3)
+})
+
+test('Production catalog follows authenticated updates without exposing private data or order routes', async () => {
+  const {default: catalog} = await import('../worker/catalog-public.ts')
+  const {default: admin} = await import('../worker/admin-production.ts')
+  const {env,login} = await setup(true)
+  env.ORDER_TESTING_ENABLED = 'false'
+  env.PARTNER_MODE_ENABLED = 'false'
+  const publicRead = (path='/catalog',method='GET') => catalog.fetch(new Request('https://shop.example.invalid'+path,{method}),{CATALOG:env.INTEREST_DB,READ_LIMIT:env.API_LIMITER})
+  const read = async () => (await publicRead()).json()
+  const origin = 'https://opensun-admin.sangerxo.workers.dev'
+  let cookie = ''
+  const manage = async (path:string,data?:unknown) => admin.fetch(new Request(origin+'/api/admin/'+path,{
+    method:data ? 'POST':'GET',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(data)
+  }),env)
+  assert.equal((await manage('plans')).status,401)
+  cookie=await login()
+  const initial = await read()
+  assert.deepEqual(initial.products.map(p=>p.id),['chatgpt','codex-sms'])
+  assert.equal(initial.plans.find(p=>p.id==='pro-25x').enabled,0)
+  assert.equal(initial.plans.find(p=>p.id==='plus').price_cents,12900)
+  const plans = (await (await manage('plans')).json()).plans
+  const update = async (id:string,values:object) => manage('plans/'+id,{version:plans.find(p=>p.id===id).version,enabled:true,priceCents:500,note:'价格更新',...values})
+  assert.equal((await update('codex-sms-once',{gbCents:500,mxCents:0})).status,400)
+  assert.equal((await update('codex-sms-once',{gbCents:500,mxCents:675})).status,200)
+  assert.equal((await update('codex-sms-once',{gbCents:600,mxCents:800})).status,409)
+  assert.equal((await update('plus',{priceCents:13550,enabled:false,displayLabel:'推荐',deliveryInstructions:'private'})).status,200)
+  const latest = await read()
+  assert.deepEqual(latest.plans.find(p=>p.id==='codex-sms-once').smsPrices,{GB:500,MX:675})
+  const plus = latest.plans.find(p=>p.id==='plus')
+  assert.deepEqual([plus.price_cents,plus.display_label,plus.enabled],[13550,'推荐',0])
+  assert.doesNotMatch(JSON.stringify(latest),/private|delivery_instructions|partner_enabled|purchase_note|username|email_code/)
+  const path='direct-store/products/chatgpt'
+  const product=async()=> (await (await manage(path)).json()).product
+  assert.equal((await manage(path,{...await product(),listed:false})).status,200)
+  assert.equal((await read()).plans.length,1)
+  assert.equal((await manage(path,{...await product(),listed:true,nameZh:'新名称'})).status,200)
+  assert.equal((await read()).products[0].nameZh,'新名称')
+  assert.equal((await publicRead('/catalog','POST')).status,405)
+  for(const path of ['/api/orders','/api/admin/plans','/api/payments','/api/fivesim']) assert.equal((await publicRead(path)).status,404)
 })

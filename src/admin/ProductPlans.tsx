@@ -74,7 +74,14 @@ function PlanRow({ countryPricing, plan, onUpdated, onSettings }: { countryPrici
   const [activeRow, setActiveRow] = useState('')
   const sharedDirty = enabled !== Boolean(plan.enabled) || label.trim() !== (plan.display_label ?? '')
   const locked = busy || !!countryPricing?.busy
-  const rows = countryPricing?.rows ?? [{ name: plan.name, cents: plan.price_cents, value: price, change: setPrice, save: undefined }]
+  const [gb, setGB] = useState(String((plan.gb_cents ?? 0) / 100))
+  const [mx, setMX] = useState(String((plan.mx_cents ?? 0) / 100))
+  const regional = plan.id === 'codex-sms-once' && plan.gb_cents != null && plan.mx_cents != null
+  const gbCents = parsePlanPrice(gb), mxCents = parsePlanPrice(mx)
+  const rows = regional ? [
+    { name:'英国', cents:plan.gb_cents!, value:gb, change:setGB, save:undefined },
+    { name:'墨西哥', cents:plan.mx_cents!, value:mx, change:setMX, save:undefined },
+  ] : countryPricing?.rows ?? [{ name: plan.name, cents: plan.price_cents, value: price, change: setPrice, save: undefined }]
   if (!rows.length) return <tr><td colSpan={5}>正在等待国家售价数据</td></tr>
 
   return <>{rows.map(row => {
@@ -84,7 +91,7 @@ function PlanRow({ countryPricing, plan, onUpdated, onSettings }: { countryPrici
     async function save() {
       if (locked || !dirty) return
       setActiveRow(row.name)
-      if (priceCents === null) {
+      if (priceCents === null || (regional && (gbCents === null || mxCents === null))) {
         setError('请输入 0.01–100000 元的价格，最多两位小数。')
         return
       }
@@ -97,10 +104,10 @@ function PlanRow({ countryPricing, plan, onUpdated, onSettings }: { countryPrici
       try {
         if (row.save && priceCents !== row.cents) await row.save(priceCents)
         if (row.save && !sharedDirty) return
-        const planPrice = row.save ? plan.price_cents : priceCents
+        const planPrice = regional ? Math.min(gbCents!, mxCents!) : row.save ? plan.price_cents : priceCents
         await api(`/api/admin/plans/${plan.id}`, {
-          priceCents: planPrice, enabled, displayLabel: label.trim(), version: plan.version,
-          note: planUpdateNote(plan, { priceCents: planPrice, enabled, displayLabel: label.trim() }),
+          ...(regional ? {gbCents, mxCents} : {}), priceCents: planPrice, enabled, displayLabel: label.trim(), version: plan.version,
+          note: planUpdateNote(plan, { priceCents: planPrice, enabled, displayLabel: label.trim() }) || '调整国家售价',
         })
         onUpdated()
       } catch (cause) {
@@ -129,7 +136,7 @@ export function ProductPlans({ countryPricing, productId, productName, listed, r
 
   return <div className="direct-product-plans">
     <div className="direct-product-plan-heading"><h3>套餐与售价</h3><Button type="button" onClick={() => setCreateOpen(true)}>新增</Button></div>
-    <p className="admin-subtle">{countryPricing ? '两国售价分别保存，标签和上下架状态同步。' : '只有商品已上架且套餐允许创建新订单时，客户才可购买。'}{listed ? '' : '当前商品已下架。'}</p>
+    <p className="admin-subtle">{selection.plans.some(p => p.gb_cents != null) ? '任一保存按钮同时保存两国价格、标签与上架状态。' : countryPricing ? '两国售价分别保存，标签和上下架状态同步。' : '只有商品已上架且套餐允许创建新订单时，客户才可购买。'}{listed ? '' : '当前商品已下架。'}</p>
     <Feedback error={error} loading={loading} data={data} />
     {data && (selection.plans.length ? <div className="admin-table-scroll"><table className="admin-table"><thead><tr><th>套餐</th><th>标签</th><th>售价（元）</th><th>上架状态</th><th><span className="sr-only">操作</span></th></tr></thead><tbody>{selection.plans.map(plan => <PlanRow countryPricing={plan.id === 'codex-sms-once' ? countryPricing : null} key={`${plan.id}:${plan.version}`} plan={plan} onUpdated={onUpdated} onSettings={() => setEdit(plan)} />)}</tbody></table></div> : <p className="direct-product-empty">该商品暂无套餐。新增套餐需先接入下单与交付流程。</p>)}
     {selection.plans.length > 0 && <div className="direct-product-plan-audit">

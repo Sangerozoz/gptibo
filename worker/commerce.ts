@@ -33,7 +33,7 @@ import { rechargeReminderPreview } from './recharge-reminders.ts'
 import { directMediaRoute, directStoreAdminRoute, isDirectProductListed, publicDirectStore, uploadDirectMedia } from './direct-store.ts'
 import { adminGmailOrder, confirmGmailNotPurchased, fulfillGmail, gmailCheckoutEnabled, gmailProductsRoute, gmailSnapshot, gmailSnapshotStatement } from './account_supplier/service.ts'
 
-type Plan = { delivery_instructions: string; partner_enabled: number; display_label: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
+type Plan = { gb_cents?: number; mx_cents?: number; delivery_instructions: string; partner_enabled: number; display_label: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
 type OrderPartnerSource = { id: string; slug: string; name: string; email: string; wechat: string; qq: string }
 const statuses: Status[] = ['pending', 'session', 'processing', 'success', 'failed', 'cancelled']
 const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsClaimUntil: o.demo_claim_until ?? undefined, smsPhone: o.sms_phone ?? undefined, version: o.version })
@@ -393,10 +393,19 @@ async function admin(request: Request, env: Env, url: URL): Promise<Response> {
     if (!plan) throw new ApiError('套餐不存在。', 404)
     if (plan.version !== data.version) throw new ApiError('套餐已更新，请刷新后重试。', 409)
     const eventId = crypto.randomUUID()
+    const regional = plan.id === 'codex-sms-once' && plan.gb_cents != null && plan.mx_cents != null
+    const changesPrices = data.gbCents !== undefined || data.mxCents !== undefined
+    if (changesPrices && (!regional || ![data.gbCents, data.mxCents].every(n => Number.isSafeInteger(n) && Number(n) >= 1 && Number(n) <= 10000000))) {
+      throw new ApiError('国家售价无效。')
+    }
+    const price = changesPrices ? Math.min(Number(data.gbCents), Number(data.mxCents)) : regional ? plan.price_cents : Number(data.priceCents)
+    const countryNote = changesPrices ? ` GB ${plan.gb_cents}→${data.gbCents}, MX ${plan.mx_cents}→${data.mxCents};` : ''
+    const countrySql = changesPrices ? 'gb_cents=?,mx_cents=?,' : ''
+    const countryArgs = changesPrices ? [Number(data.gbCents), Number(data.mxCents)] : []
     // Audit insert and update share a transaction and the same version guard.
     await db.batch([
-      db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,?,?,?,? FROM catalog_plans WHERE id=? AND version=?').bind(eventId, 'plan-update', plan.id, `${env.ADMIN_USERNAME}: ${plan.price_cents}→${data.priceCents}; enabled ${plan.enabled}→${Number(data.enabled)}; ${note}`, Date.now(), plan.id, plan.version),
-      db.prepare('UPDATE catalog_plans SET price_cents=?,enabled=?,display_label=COALESCE(?,display_label),purchase_note=COALESCE(?,purchase_note),delivery_instructions=COALESCE(?,delivery_instructions),partner_enabled=COALESCE(?,partner_enabled),version=version+1,updated_at=? WHERE id=? AND version=?').bind(Number(data.priceCents), Number(data.enabled), typeof data.displayLabel === 'string' ? data.displayLabel.trim() : null, typeof data.purchaseNote === 'string' ? data.purchaseNote.trim() : null, typeof data.deliveryInstructions === 'string' ? data.deliveryInstructions.trim() : null, typeof data.partnerEnabled === 'boolean' ? Number(data.partnerEnabled) : null, Date.now(), plan.id, plan.version),
+      db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,?,?,?,? FROM catalog_plans WHERE id=? AND version=?').bind(eventId, 'plan-update', plan.id, `${env.ADMIN_USERNAME}: ${plan.price_cents}→${price};${countryNote} enabled ${plan.enabled}→${Number(data.enabled)}; ${note}`, Date.now(), plan.id, plan.version),
+      db.prepare('UPDATE catalog_plans SET ' + countrySql + 'price_cents=?,enabled=?,display_label=COALESCE(?,display_label),purchase_note=COALESCE(?,purchase_note),delivery_instructions=COALESCE(?,delivery_instructions),partner_enabled=COALESCE(?,partner_enabled),version=version+1,updated_at=? WHERE id=? AND version=?').bind(...countryArgs, price, Number(data.enabled), typeof data.displayLabel === 'string' ? data.displayLabel.trim() : null, typeof data.purchaseNote === 'string' ? data.purchaseNote.trim() : null, typeof data.deliveryInstructions === 'string' ? data.deliveryInstructions.trim() : null, typeof data.partnerEnabled === 'boolean' ? Number(data.partnerEnabled) : null, Date.now(), plan.id, plan.version),
     ])
     if (!await db.prepare('SELECT id FROM admin_audit WHERE id=?').bind(eventId).first()) throw new ApiError('套餐已更新，请刷新后重试。', 409)
     return json({ ok: true })

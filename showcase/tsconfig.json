@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.app.json",
   "compilerOptions":{"tsBuildInfoFile":"../node_modules/.tmp/showcase.tsbuildinfo"},
-  "include":["main.tsx","../src/vite-env.d.ts"]
+  "include":["main.tsx","store.ts","../src/vite-env.d.ts"]
 }
