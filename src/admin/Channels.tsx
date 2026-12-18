@@ -20,6 +20,7 @@ export default function Channels({ revision }: { revision: number }) {
   const [message, notify] = useState('')
   return (
     <div className="channel-view">
+      <QuoteSettings revision={revision} />
       <form
         onSubmit={async (e) => {
           e.preventDefault()
@@ -73,7 +74,9 @@ export default function Channels({ revision }: { revision: number }) {
               placeholder="仅保存至本机后端"
             />
           </label>
-          <Button type="submit" disabled={busy || !data || loading}>保存渠道</Button>
+          <Button type="submit" disabled={busy || !data || loading}>
+            保存渠道
+          </Button>
         </div>
         <details>
           <summary>如何添加其他供应商？</summary>在 .dev.vars 的 CHANNEL_BASES
@@ -157,11 +160,7 @@ function Panel({ item, remove }: { item: Channel; remove: () => void }) {
     <section>
       <h2>{item.name}</h2>
       <small>{item.base} · 密钥已加密</small>
-      {balance !== undefined && (
-        <h3>
-          账户余额　{balance} （渠道原币）
-        </h3>
-      )}
+      {balance !== undefined && <h3>账户余额　{balance} （渠道原币）</h3>}
       <fieldset disabled={!!busy}>
         <Button variant="outline" onClick={() => run('test')}>
           测试连接
@@ -215,7 +214,9 @@ function Panel({ item, remove }: { item: Channel; remove: () => void }) {
             placeholder="填写新密钥"
             aria-label="新密钥"
           />
-          <Button type="submit" disabled={!!busy}>确认更换</Button>
+          <Button type="submit" disabled={!!busy}>
+            确认更换
+          </Button>
         </form>
       )}
       {sim && (
@@ -266,6 +267,49 @@ function Panel({ item, remove }: { item: Channel; remove: () => void }) {
           )}
         </>
       )}
+    </section>
+  )
+}
+
+function QuoteSettings({ revision }: { revision: number }) {
+  const path = '/api/admin/sms-quotes'
+  const [version, refresh] = useState(0)
+  const { data, error, loading } = useResource<{ enabled: boolean }>(
+    path,
+    version + revision,
+  )
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  return (
+    <section>
+      <h2>卡密兑换 · 5SIM</h2>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!data?.enabled}
+          disabled={!data || busy || loading}
+          onChange={async (e) => {
+            setBusy(true)
+            setFailure('')
+            try {
+              await api(path, { enabled: e.target.checked })
+              refresh((v) => v + 1)
+            } catch (err) {
+              setFailure(errorMessage(err))
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />{' '}
+        验卡后显示公开库存和最低报价
+      </label>
+      <label style={{ display: 'block', marginTop: 10 }}>
+        <input type="checkbox" disabled checked={false} /> 真实取号（未开放）
+      </label>
+      <small>
+        按卡密国家查询 OpenAI 公开报价，无需账户密钥。领取操作仅生成测试号码。
+      </small>
+      <p role="status">{failure || error}</p>
     </section>
   )
 }

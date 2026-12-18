@@ -1,3 +1,4 @@
+import { quoteSettings, smsQuote } from './sms-quote.ts'
 import { channels } from "./channels.ts"
 import { availableCard, smsCards } from './sms-cards.ts'
 import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
@@ -84,6 +85,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
     if (path.startsWith('/api/admin/')) {
       await requireAdmin(request, env)
       if (path === "/api/admin/channels" && ["localhost","127.0.0.1"].includes(url.hostname)) return await channels(request,env)
+      if (path === '/api/admin/sms-quotes' && localRisk) return await quoteSettings(request,env)
       if (path === '/api/admin/sms-cards') {
         if (!localRisk) throw new ApiError('功能未开放。',404)
         return await smsCards(request,env)
@@ -266,6 +268,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
+        if (localRisk && action==='sms-quote') return await smsQuote(env,o)
         const card = action==='pay' && localRisk && o.plan==='codex-sms-once' && data.cdk!==undefined
           ? await availableCard(env,o,data.cdk) : undefined
         if (action === 'pay' && !card && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
