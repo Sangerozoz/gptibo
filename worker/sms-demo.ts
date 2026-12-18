@@ -87,7 +87,7 @@ export async function reserveDemoPayment(env:Env,o:Order,cardId?:string):Promise
 
 export async function demoView(env:Env,o:Order) {
   if (!o.demo_until) return undefined
-  const now=Date.now(), limitRemaining=o.demo_left ?? 0
+  const now=Date.now(), limitRemaining=o.sms_card_state==='disabled' ? 0 : o.demo_left ?? 0
   let remaining=0
   if (o.status==='session' && limitRemaining && !o.refund_hold && !o.redemption_blocked) {
     const row=await env.INTEREST_DB.prepare(`SELECT ${capacity} AS available FROM sms_demo_rules`)
@@ -104,7 +104,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const forced = action==='expire-demo' && !!o.sms_card_id
   const expiry = forced || action === 'demo-expire'
   const claimDue = !!o.demo_claim_until && o.demo_claim_until <= now
-  const reason = o.sms_card_id ? '接码超时，卡密已退回。' : claimDue ? '本地模拟：首号未在规定时间内领取，释放额度并登记退款。' : '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
+  const reason = o.sms_card_state==='disabled' ? '接码超时，订单结束，卡密保持停用。' : o.sms_card_id ? '接码超时，卡密已退回。' : claimDue ? '本地模拟：首号未在规定时间内领取，释放额度并登记退款。' : '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
   const numberDue = !!o.demo_phone_until && o.demo_phone_until <= now
   const orderDue = !!o.demo_until && o.demo_until <= now
   const releaseOnly = expiry && !forced && !orderDue && numberDue && !!o.demo_left && (o.demo_next ?? 0) < (o.demo_until ?? 0)
@@ -125,7 +125,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const suffix = Number((o.demo_last_phone ?? o.sms_phone ?? '46').slice(-2))
   const fixture = (o.demo_country === 'MX' ? '+52 DEMO-01' : o.demo_country === 'GB' ? '+44 DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
-    ? db.prepare(`UPDATE orders SET status=?,sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
+    ? db.prepare(`UPDATE orders SET status=${releaseOnly && o.sms_card_id ? "CASE WHEN sms_card_state='disabled' THEN 'failed' ELSE ? END" : '?'},sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
        ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
     : receive
     ? db.prepare(`UPDATE orders SET status='success',version=version+1,updated_at=?,last_event_id=?
@@ -145,7 +145,9 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
           EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0))`)
       .bind(fixture,fixture,now,now,now,now,now,event,o.id,o.version,now,now,now,...capacityArgs(now,o.owner_hash,o.customer_email))
   const statements = [write,db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
-    SELECT ?,id,?,?,'session',status,?,version,? FROM orders WHERE id=? AND last_event_id=?`)
+    SELECT ?,id,?,${releaseOnly ? "CASE WHEN status='failed' THEN 'demo-expire' ELSE ? END" : '?'},'session',status,
+      ${releaseOnly ? "CASE WHEN status='failed' THEN '接码超时，订单结束，卡密保持停用。' ELSE ? END" : '?'},version,?
+      FROM orders WHERE id=? AND last_event_id=?`)
     .bind(event,expiry?'system':'customer',releaseOnly?'demo-release':action,releaseOnly?'单号到期，回收测试号码':expiry?reason:receive?'模拟收码完成':swap?'更换测试号码':'领取测试号码',now,o.id,event)]
   if (o.sms_phone && (swap || expiry)) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'return',(SELECT amount FROM sms_demo_ledger WHERE order_id=? AND kind='issue' ORDER BY rowid DESC LIMIT 1),?

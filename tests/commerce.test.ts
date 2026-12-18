@@ -2439,3 +2439,69 @@ test('Local cards: mixed batch actions are atomic and permanent bans release hel
   assert.equal((await list())[2].state,'enabled')
   assert.equal((await state(ids,'enabled')).status,409)
 })
+
+async function assignedCard() {
+  const s=await cardStore()
+  const {id}=await s.sms()
+  const cardId=(await s.list())[0].id
+  const control=(state:string)=>s.request('/api/admin/sms-cards',{action:'state',ids:[cardId],state},s.admin)
+  const read=async()=> (await (await s.request('/api/orders/'+id,undefined,s.buyer)).json()).order
+  const returns=()=>s.db.prepare("SELECT count(*) n FROM sms_demo_ledger WHERE order_id=? AND kind='return'").get(id)!.n
+  assert.equal((await s.redeem(id)).status,200)
+  const first=(await (await s.act(id,'acquire-phone',1)).json()).order
+  s.db.prepare('UPDATE orders SET demo_next=0 WHERE id=?').run(id)
+  assert.equal((await control('disabled')).status,200)
+  return {...s,id,first,control,read,returns}
+}
+
+test('Disabled SMS card keeps original number and deadlines, blocks swaps, consumes once on receipt',async()=>{
+  const s=await assignedCard()
+  const current=await s.read()
+  assert.equal(current.smsPhone,s.first.smsPhone)
+  assert.equal(current.smsDemo.phoneExpiresAt,s.first.smsDemo.phoneExpiresAt)
+  assert.equal(current.smsDemo.expiresAt,s.first.smsDemo.expiresAt)
+  assert.equal(current.smsDemo.remaining,0)
+  assert.equal((await s.act(s.id,'replace-demo',2)).status,409)
+  assert.equal((await s.act(s.id,'acquire-phone',2)).status,409)
+  const result=await s.act(s.id,'receive-demo',2)
+  assert.equal(result.status,200)
+  assert.equal((await result.json()).order.smsCardStatus,'used')
+  assert.equal((await s.act(s.id,'receive-demo',2)).status,409)
+  assert.equal((await s.list())[0].status,'used')
+  assert.equal(s.returns(),0)
+})
+
+test('Disabled SMS card ends on number expiry with swaps remaining and can be enabled again',async()=>{
+  const s=await assignedCard()
+  s.db.prepare('UPDATE orders SET demo_phone_until=1 WHERE id=?').run(s.id)
+  const order=await s.read()
+  assert.equal(order.status,'failed')
+  assert.equal(order.smsPhone,undefined)
+  assert.equal(order.smsCardStatus,'returned')
+  const card=(await s.list())[0]
+  assert.equal(card.state,'disabled')
+  assert.equal(card.status,'available')
+  assert.equal(s.returns(),1)
+  const next=await s.sms()
+  assert.equal((await s.redeem(next.id)).status,409)
+  assert.equal((await s.control('enabled')).status,200)
+  assert.equal((await s.redeem(next.id)).status,200)
+  assert.equal(s.returns(),1)
+})
+
+test('Re-enable permits swap; banning reclaims only the current number and rejects late SMS',async()=>{
+  const s=await assignedCard()
+  assert.equal((await s.control('enabled')).status,200)
+  const swapped=await s.act(s.id,'replace-demo',2)
+  assert.equal(swapped.status,200)
+  assert.notEqual((await swapped.json()).order.smsPhone,s.first.smsPhone)
+  assert.equal(s.returns(),1)
+  assert.equal((await s.control('disabled')).status,200)
+  assert.equal((await s.control('banned')).status,200)
+  const result=await s.read()
+  assert.equal(result.smsCardStatus,'banned')
+  assert.equal(result.smsPhone,undefined)
+  assert.equal((await s.act(s.id,'receive-demo',3)).status,409)
+  assert.equal((await s.control('banned')).status,409)
+  assert.equal(s.returns(),2)
+})

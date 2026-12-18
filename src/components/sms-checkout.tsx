@@ -52,8 +52,8 @@ function ClaimWindow({ country, card, deadline, onUpdated, pendingAction, action
   </>
 }
 
-function NumberWindow({ card, demo, action, onUpdated, pendingAction }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
-  card: boolean; demo: DemoWindow; action: (action: OrderAction) => void
+function NumberWindow({ paused, card, demo, action, onUpdated, pendingAction }: Pick<CheckoutProps, 'onUpdated' | 'pendingAction'> & {
+  paused: boolean; card: boolean; demo: DemoWindow; action: (action: OrderAction) => void
 }) {
   const left = useClock()
   const orderSeconds = left(demo.expiresAt)
@@ -69,10 +69,11 @@ function NumberWindow({ card, demo, action, onUpdated, pendingAction }: Pick<Che
       <div>整单剩余<strong role="timer" aria-label="整单剩余">{format(orderSeconds)}</strong></div>
       <div>当前可换<strong>{demo.remaining} 次</strong></div>
     </div>
-    <p className="sms-query-description">{unavailable ? '当前暂无换号额度，系统会自动刷新。' : phoneSeconds === null ? '旧号码已到期回收，请在整单到期前手动换号。' : demo.remaining ? '换号仅重置单号计时，不延长整单时间。单号到期自动回收，不自动换号。' : '这是最后一个号码。'}整单超时未收码将{card ? '退回卡密' : '登记模拟退款'}。</p>
+    {paused ? <p className="sms-query-description">卡密已停用，当前号码仍可接收验证码，不能换号。号码到期未收码将结束订单。</p> :
+    <p className="sms-query-description">{unavailable ? '当前暂无换号额度，系统会自动刷新。' : phoneSeconds === null ? '旧号码已到期回收，请在整单到期前手动换号。' : demo.remaining ? '换号仅重置单号计时，不延长整单时间。单号到期自动回收，不自动换号。' : '这是最后一个号码。'}整单超时未收码将{card ? '退回卡密' : '登记模拟退款'}。</p>}
     {phoneSeconds !== null && <AsyncButton className="primary-action" loading={pendingAction === 'receive-demo'} pendingLabel="正在确认模拟结果" onClick={() => action('receive-demo')}><Check size={16} />模拟收到验证码</AsyncButton>}
-    <AsyncButton variant="outline" className="primary-action sms-result-action" loading={pendingAction === 'replace-demo'} pendingLabel="正在更换号码" disabled={!demo.remaining || cooldown > 0} onClick={() => action('replace-demo')}>
-      <RotateCcw size={16} />{unavailable ? '暂无换号额度' : !demo.remaining ? '换号次数已用完' : cooldown ? '更换号码（' + cooldown + ' 秒后）' : phoneSeconds === null ? '领取新号码' : '更换号码'}
+    <AsyncButton variant="outline" className="primary-action sms-result-action" loading={pendingAction === 'replace-demo'} pendingLabel="正在更换号码" disabled={paused || !demo.remaining || cooldown > 0} onClick={() => action('replace-demo')}>
+      <RotateCcw size={16} />{paused ? '不可换号' : unavailable ? '暂无换号额度' : !demo.remaining ? '换号次数已用完' : cooldown ? '更换号码（' + cooldown + ' 秒后）' : phoneSeconds === null ? '领取新号码' : '更换号码'}
     </AsyncButton>
   </>
 }
@@ -83,12 +84,13 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   if (!order) return null
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
-  const card = order.smsCardStatus === 'locked'
+  const paused = order.smsCardStatus === 'disabled'
+  const card = order.smsCardStatus === 'locked' || paused
   if (order.smsCardStatus === 'banned') return <div className="order-service-paused">卡密已永久封禁，接码订单已终止。</div>
-  if (order.smsCardStatus === 'disabled') return <div className="order-service-paused">卡密已停用，接码暂停，订单仍按原时间到期。请联系商家。<Button variant="outline" className="mt-3" onClick={()=>onUpdated?.()}>刷新状态</Button></div>
+  if (paused && !order.smsPhone) return <div className="order-service-paused">卡密已停用，无法获取新号码，订单仍按原时间到期。请联系商家。<Button variant="outline" className="mt-3" onClick={()=>onUpdated?.()}>刷新状态</Button></div>
   if (order.smsCardStatus === 'returned') return <div className="sms-checkout"><div className="result-body">
     <div className="result-icon warning"><TriangleAlert size={30} /></div>
-    <h3>订单超时，卡密已退回</h3><p>重新下单时可使用原卡密，国家需保持一致。</p>
+    <h3>订单超时，卡密已退回</h3><p>{order.smsCardPaused ? '卡密退回时为停用状态，需商家重新启用后才能兑换。' : '重新下单时可使用原卡密。'}</p>
     <Button className="primary-action sms-result-action" onClick={() => onOpenChange(false)}>返回商品页</Button>
   </div></div>
   const claimExpired = order.smsClaimUntil && order.status === 'failed' && !order.smsDemo
@@ -106,7 +108,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>
       </>}
       {order.status === 'session' && !order.smsPhone && !order.smsDemo && <ClaimWindow country={countryLabel(order.smsCountry)} card={card} deadline={order.smsClaimUntil} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
-      {order.status === 'session' && order.smsDemo && <NumberWindow card={card} key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
+      {order.status === 'session' && order.smsDemo && <NumberWindow paused={paused} card={card} key={order.version} demo={order.smsDemo} action={action} onUpdated={onUpdated} pendingAction={pendingAction} />}
       {order.status === 'session' && order.smsPhone && !order.smsDemo && <>
         <p className="sms-query-description">手机号已保留在这笔订单中。点击「查询结果」查看短信状态与验证码。</p>
         <details className="sms-demo-options" open={optionsOpen} onToggle={event => setOptionsOpen(event.currentTarget.open)}><summary>测试场景</summary><label htmlFor="sms-outcome">接收结果</label><select id="sms-outcome" value={outcome} onChange={event => setOutcome(event.target.value)}><option value="success">收到验证码</option><option value="failed">接码超时</option></select></details>
