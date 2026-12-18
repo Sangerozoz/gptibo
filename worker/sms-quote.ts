@@ -32,7 +32,10 @@ export async function quoteSettings(request: Request, env: Env) {
       .bind(Number(input.enabled))
       .run()
   } else if (request.method !== 'GET') throw new ApiError('方法不支持。', 405)
-  return json({ enabled: await enabled(env) })
+  return json({
+    enabled: await enabled(env),
+    demoClosed: env.SMS_DEMO_DISABLED === 'true',
+  })
 }
 export async function smsQuote(env: Env, o: Order) {
   if (

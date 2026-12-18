@@ -106,6 +106,7 @@ test('encrypted read-only channels, key rotation and approved endpoints', async 
   db.prepare(
     "INSERT INTO local_activation_receipt VALUES(1,?,'c','o',123,'PENDING',0,0)",
   ).run(sim)
+  db.exec(readFileSync('migrations/0071_local_sms_reconciliation.sql', 'utf8'))
   t.mock.restoreAll()
   let cancels = 0
   t.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -142,6 +143,21 @@ test('encrypted read-only channels, key rotation and approved endpoints', async 
   assert.equal(cancels, 0)
   assert.equal((await receipt(123)).status, 'CANCELED')
   await receipt(123)
+  assert.equal(cancels, 1)
+  const refund = (amount: string) =>
+    activationReceipt(
+      new Request(origin + '/api/admin/local-activation', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 123, action: 'recordRefund', amount }),
+      }),
+      env,
+    )
+  assert.equal((await receipt()).net, null)
+  await assert.rejects(refund('0.11'))
+  await refund('0.10')
+  assert.equal((await receipt()).net, 0)
+  await assert.rejects(refund('0.10'))
   assert.equal(cancels, 1)
   db.close()
 })

@@ -74,6 +74,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
   try {
     const url = new URL(request.url); const path = url.pathname; const method = request.method
     const localRisk = env.ORDER_TESTING_ENABLED === 'true' && ['127.0.0.1','localhost'].includes(url.hostname)
+    const smsDemoClosed = localRisk && env.SMS_DEMO_DISABLED === 'true'
     const auth = await authRoute(request, env, path)
     if (auth) return auth
     if (path.startsWith('/api/direct-media/')) return await directMediaRoute(request, env, path)
@@ -132,7 +133,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       // Storefront prices are configured retail prices, independent of supplier latency.
       const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
         ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
-        enabled: plan.enabled && (
+        enabled: plan.enabled && !(smsDemoClosed && plan.id === 'codex-sms-once') && (
         isXGiftPlan(plan.id) ? xgiftCheckoutEnabled(env) : plan.id === 'gmail-account' ? gmail : isDeliverySupplierPlan(plan.id) ? delivery_supplier : emailProduct(plan.id) ? email : testing || (live && Boolean(mapped[plan.id]))
       ) ? 1 : 0 }))
       return json({ ...catalog, ...(partner ? {} : await publicDirectStore(env)), supportContacts: support.contacts, announcement, plans: offers, mode: live ? 'live' : 'demo', checkoutEnabled: testing || live || email || xgiftCheckoutEnabled(env), testingEnabled: testing, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }, 200, { 'Server-Timing': `catalog;dur=${(performance.now() - started).toFixed(1)}` })
@@ -178,6 +179,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
       const email = emailValue(data.email)
       const partner = await resolvePartner(env, data.partner)
+      if (smsDemoClosed && data.plan === 'codex-sms-once') throw new ApiError('本地模拟接码已关闭。',409)
       const country = data.smsCountry
       if (country !== undefined && (country !== 'GB' && country !== 'MX' || data.plan !== 'codex-sms-once' || partner || env.ORDER_TESTING_ENABLED !== 'true')) {
         throw new ApiError('仅支持英国和墨西哥的直营模拟套餐。')
@@ -269,6 +271,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         } else if (o.payment_status !== 'simulated') {
           throw new ApiError('请先完成模拟付款。', 409)
         }
+        if (smsDemoClosed && o.plan === 'codex-sms-once' && !['cancel','expire-demo','cancel-sms','sms-quote'].includes(String(action))) throw new ApiError('模拟取号已关闭，请结束原测试订单。',409)
         if (localRisk && action==='sms-quote') return await smsQuote(env,o)
         const card = action==='pay' && localRisk && o.plan==='codex-sms-once' && data.cdk!==undefined
           ? await availableCard(env,o,data.cdk) : undefined

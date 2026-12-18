@@ -275,10 +275,10 @@ function Panel({ item, remove }: { item: Channel; remove: () => void }) {
 function QuoteSettings({ revision }: { revision: number }) {
   const path = '/api/admin/sms-quotes'
   const [version, refresh] = useState(0)
-  const { data, error, loading } = useResource<{ enabled: boolean }>(
-    path,
-    version + revision,
-  )
+  const { data, error, loading } = useResource<{
+    enabled: boolean
+    demoClosed: boolean
+  }>(path, version + revision)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   return (
@@ -309,7 +309,9 @@ function QuoteSettings({ revision }: { revision: number }) {
         商城自动取号（未开放）
       </label>
       <small>
-        按卡密国家查询 OpenAI 公开报价，无需账户密钥。领取操作仅生成测试号码。
+        {data?.demoClosed
+          ? '本地模拟取号已关闭，接码套餐暂停新订单。'
+          : '按卡密国家查询公开报价，领取操作仅生成测试号码。'}
       </small>
       <p role="status">{failure || error}</p>
     </section>
@@ -325,6 +327,8 @@ function Activation({ revision }: { revision: number }) {
     price: number
     phone: string
     expires: string
+    refund: number | null
+    net: number | null
     suffix: string
   }>(path, revision + version)
   const [busy, setBusy] = useState(false)
@@ -359,7 +363,7 @@ function Activation({ revision }: { revision: number }) {
   }
   return (
     <section>
-      <h2>5SIM · 单次真实取号</h2>
+      <h2>5SIM · 真实采购与退款</h2>
       {data?.id ? (
         <>
           <p>
@@ -375,6 +379,62 @@ function Activation({ revision }: { revision: number }) {
         </>
       ) : (
         <p>{data?.status === 'EMPTY' ? '暂无真实取号记录' : data?.status}</p>
+      )}
+      {data?.id && data.status === 'CANCELED' && (
+        <div>
+          <strong>上游已取消 · 本地模拟订单不计销售收入</strong>
+          {data.refund == null ? (
+            <form
+              className="channel-fields"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const amount = new FormData(e.currentTarget).get('amount')
+                if (
+                  !confirm(
+                    '确认已核对流水，登记实际到账 ' +
+                      amount +
+                      '？仅记录一次，不发起退款。',
+                  )
+                )
+                  return
+                setBusy(true)
+                try {
+                  await api(path, {
+                    action: 'recordRefund',
+                    amount,
+                    id: data.id,
+                  })
+                  notify('已登记到账金额。')
+                  refresh((v) => v + 1)
+                } catch (err) {
+                  notify(errorMessage(err))
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              <label>
+                实际退款（渠道原币）
+                <Input
+                  name="amount"
+                  required
+                  type="number"
+                  min="0"
+                  max={data.price}
+                  step="0.0001"
+                  placeholder="以渠道流水为准"
+                />
+              </label>
+              <Button type="submit" disabled={busy || loading}>
+                登记到账
+              </Button>
+            </form>
+          ) : (
+            <p>
+              已登记退款 {data.refund} · 净成本 {data.net}（渠道原币）
+            </p>
+          )}
+        </div>
       )}
       <Button
         disabled={

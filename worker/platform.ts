@@ -52,6 +52,7 @@ export interface Env {
   SMS_CARD_KEY?: string
   CHANNEL_MASTER_KEY?: string
   CHANNEL_BASES?: string
+  SMS_DEMO_DISABLED?: string
   ORDER_TESTING_ENABLED?: string
   simulatePaymentForTests?: () => boolean
   PAYMENT_NOTIFY_ORIGIN?: string

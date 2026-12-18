@@ -65,3 +65,6 @@ SMS_CARD_KEY=
 CHANNEL_MASTER_KEY=
 # Comma-separated trusted HTTPS API bases supporting GET /me and /products
 CHANNEL_BASES=
+
+# Disable new local demo SMS orders and mock allocations.
+SMS_DEMO_DISABLED=false

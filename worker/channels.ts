@@ -234,6 +234,27 @@ export async function activationReceipt(request: Request, env: Env) {
   }
   const id = row.supplier_id
   if (row.base !== five) throw new ApiError('渠道不匹配。', 409)
+  if (request.method === 'POST') {
+    const input = await body(request.clone())
+    if (input.action === 'recordRefund') {
+      if (
+        input.id !== id ||
+        row.status !== 'CANCELED' ||
+        typeof input.amount !== 'string' ||
+        !/^\d{1,6}(?:\.\d{1,4})?$/.test(input.amount)
+      )
+        throw new ApiError('请核对已取消的订单和退款金额。', 409)
+      const units = Math.round(Number(input.amount) * 10000)
+      const updated = await db
+        .prepare(
+          'UPDATE local_sms_reconciliation SET refund_units=?,recorded_at=? WHERE supplier_id=? AND cost_units>=? AND refund_units IS NULL RETURNING supplier_id',
+        )
+        .bind(units, Date.now(), id, units)
+        .first()
+      if (!updated) throw new ApiError('退款已登记或金额超过采购成本。', 409)
+      return json({ ok: true })
+    }
+  }
   const token = await (await vault(env, row.id, five)).open(row.ciphertext)
   const auth = { ...env, FIVESIM_API_TOKEN: token }
   const cancel = request.method === 'POST'
@@ -272,8 +293,26 @@ export async function activationReceipt(request: Request, env: Env) {
       Date.now() - 30000,
     )
     .run()
+  const cost = Math.round(order.price * 10000)
+  await db
+    .prepare(
+      'INSERT OR IGNORE INTO local_sms_reconciliation(supplier_id,cost_units,recorded_at) VALUES(?,?,?)',
+    )
+    .bind(id, cost, Date.now())
+    .run()
+  const receipt = await db
+    .prepare(
+      'SELECT cost_units,refund_units FROM local_sms_reconciliation WHERE supplier_id=?',
+    )
+    .bind(id)
+    .first<{ cost_units: number; refund_units: number | null }>()
   return json({
     id,
+    refund: receipt?.refund_units == null ? null : receipt.refund_units / 10000,
+    net:
+      receipt?.refund_units == null
+        ? null
+        : (receipt.cost_units - receipt.refund_units) / 10000,
     status: order.status,
     phone: order.phone,
     price: order.price,
