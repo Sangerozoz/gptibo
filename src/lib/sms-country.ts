@@ -1,8 +1,5 @@
-export const smsCountries = {
-  MX: { name: '墨西哥', flag: '🇲🇽' },
-  GB: { name: '英国', flag: '🇬🇧' },
-} as const
-export type SmsCountry = keyof typeof smsCountries
+import { smsCountries, type SmsCountry } from '../../shared/sms-countries.ts'
+export { smsCountries, smsCountryCodes, type SmsCountry } from '../../shared/sms-countries.ts'
 export const defaultSmsCountry: SmsCountry = 'MX'
 
 export function countryLabel(code?: SmsCountry) {
@@ -12,5 +9,6 @@ export function countryLabel(code?: SmsCountry) {
 
 export function smsPlanLabel(name: string, code?: SmsCountry) {
   if (!code || !smsCountries[code]) return name
-  return name.replace(/ · (英国|墨西哥)$/, '') + ' · ' + countryLabel(code)
+  const suffix = ' · ' + smsCountries[code].name
+  return (name.endsWith(suffix) ? name.slice(0, -suffix.length) : name) + ' · ' + countryLabel(code)
 }

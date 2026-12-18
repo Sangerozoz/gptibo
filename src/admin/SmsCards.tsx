@@ -4,13 +4,13 @@ import { Copy, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { defaultSmsCountry, countryLabel, type SmsCountry } from '@/lib/sms-country'
+import { defaultSmsCountry, smsCountryCodes, countryLabel, type SmsCountry } from '@/lib/sms-country'
 import { api, errorMessage } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
 import { AdminSelect } from './AdminSelect'
 
 const endpoint = '/api/admin/sms-cards'
-const countries = { MX:countryLabel('MX'), GB:countryLabel('GB') }
+const countries = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
 const statuses = { available:'未使用', locked:'使用中', used:'已核销' }
 const states = {enabled:'已启用', disabled:'已停用', banned:'已封禁'}
 const initial = {q:'', country:'', status:'', state:''}

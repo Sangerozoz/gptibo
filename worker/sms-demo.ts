@@ -1,3 +1,4 @@
+import { smsCountries } from '../shared/sms-countries.ts'
 // Synthetic fixtures only. No provider credentials, network requests or real phone numbers.
 import { ApiError, body, json, type Env } from './platform.ts'
 import type { Order } from './order-state.ts'
@@ -71,10 +72,10 @@ export async function reserveDemoPayment(env:Env,o:Order,cardId?:string):Promise
       demo_reserved_cost=(SELECT cost FROM sms_demo_rules), version=version+1,updated_at=?,last_event_id=?
       WHERE id=? AND version=? AND mode='demo' AND plan='codex-sms-once' AND status='pending'
       AND payment_status='unpaid' AND refund_hold=0 AND redemption_blocked=0
-      ${cardId ? `AND EXISTS(SELECT 1 FROM sms_demo_rules WHERE id=1 AND CASE ? WHEN 'GB' THEN gb_cents ELSE mx_cents END=?)
+      ${cardId ? `AND EXISTS(SELECT 1 FROM sms_demo_rules WHERE id=1 AND CASE ? WHEN 'GB' THEN gb_cents WHEN 'MX' THEN mx_cents ELSE (SELECT price_cents FROM catalog_plans WHERE id='codex-sms-once') END=?)
         AND EXISTS(SELECT 1 FROM risk_quotes WHERE id=orders.id AND sku=?)` : ''}
       AND EXISTS (SELECT 1 FROM sms_demo_rules WHERE ${capacity}>0)`)
-      .bind(now+300000,...(cardId?[cardId,o.demo_country!,o.price_cents,o.demo_country==='GB'?' · 英国':' · 墨西哥']:[]),now,event,o.id,o.version,...(cardId?[o.demo_country!,o.price_cents,o.demo_country!]:[]),...capacityArgs(now,o.owner_hash,o.customer_email)),
+      .bind(now+300000,...(cardId?[cardId,o.demo_country!,o.price_cents,' · '+smsCountries[o.demo_country!].name]:[]),now,event,o.id,o.version,...(cardId?[o.demo_country!,o.price_cents,o.demo_country!]:[]),...capacityArgs(now,o.owner_hash,o.customer_email)),
     db.prepare(`INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
       SELECT ?,id,'customer','pay','pending','session','${cardId?'卡密已锁定，已预留首号':'模拟付款成功，已预留首号'}',version,?
       FROM orders WHERE id=? AND last_event_id=?`).bind(event,now,o.id,event),
@@ -123,7 +124,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const base = " WHERE id=? AND version=? AND status='session' AND mode='demo' AND payment_status='simulated'"
   const active = base + ' AND refund_hold=0 AND redemption_blocked=0 AND refunded_cents<price_cents'
   const suffix = Number((o.demo_last_phone ?? o.sms_phone ?? '46').slice(-2))
-  const fixture = (o.demo_country === 'MX' ? '+52 DEMO-01' : o.demo_country === 'GB' ? '+44 DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
+  const fixture = (o.demo_country ? smsCountries[o.demo_country].dial + ' DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
     ? db.prepare(`UPDATE orders SET status=${releaseOnly && o.sms_card_id ? "CASE WHEN sms_card_state='disabled' THEN 'failed' ELSE ? END" : '?'},sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
        ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)

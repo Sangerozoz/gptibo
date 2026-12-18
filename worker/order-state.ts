@@ -1,3 +1,4 @@
+import type { SmsCountry } from '../shared/sms-countries.ts'
 import { demoTransition, sweepDemo } from './sms-demo.ts'
 import { ApiError, type Env } from './platform.ts'
 
@@ -5,7 +6,7 @@ export type Status = 'pending' | 'session' | 'processing' | 'success' | 'failed'
 export type Order = {
   sms_card_state?: 'disabled' | 'enabled' | 'banned' | null
   sms_card_id?: string | null
-  demo_country?: 'GB' | 'MX' | null
+  demo_country?: SmsCountry | null
   demo_claim_until?: number | null; demo_reserved_cost?: number | null; demo_cooldown?: number | null
   demo_phone_until?: number | null; demo_last_phone?: string | null
   demo_until?: number | null; demo_next?: number | null; demo_left?: number | null; last_event_id?: string

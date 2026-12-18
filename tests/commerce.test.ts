@@ -2250,7 +2250,8 @@ async function cardStore(country='GB') {
   const response=await s.request(path,{action:'generate',totp:await s.code(),country,count:1,days:30,prefix:''},s.admin)
   assert.equal(response.status,200)
   const {codes:[code]}=await response.json()
-  assert.match(code,/^[A-Z0-9]{4}-(GB|MX)-[0-9A-F]{32}$/)
+  assert.match(code,/^[A-Z0-9]{4}-[A-Z]{2}-[0-9A-F]{32}$/)
+  assert.equal(code.split('-')[1],country)
   assert.equal(JSON.stringify(await list()).includes(code),false)
   const act=(id:string,action:string,version:number,cdk?:string)=>s.request('/api/orders/'+id+'/demo-actions',{action,version,cdk},s.buyer)
   const redeem=(id:string)=>act(id,'pay',0,code)
@@ -2682,7 +2683,7 @@ async function lifecycle(t:import('node:test').TestContext,country='MX') {
   return {...s,id,create,read,check,step,start,history,at:(time:number)=>{assert.ok(time>=now);now=time}}
 }
 
-for (const country of ['MX','GB']) {
+for (const [country,dial] of Object.entries({MX:'+52',GB:'+44',US:'+1',DE:'+49',FR:'+33',AU:'+61',ES:'+34',BR:'+55',IN:'+91'})) {
   test('SMS lifecycle: '+country+' unbound checkout through receipt and terminal replay',async t=>{
     const s=await lifecycle(t,country)
     const catalog=await (await s.request('/api/catalog')).json()
@@ -2694,10 +2695,10 @@ for (const country of ['MX','GB']) {
     assert.equal(pending.smsCountry,undefined)
     await s.step('pay',0)
     const paid=await s.check(1,'session','locked',0,0)
-    assert.deepEqual([paid.smsCountry,paid.price,paid.smsPhone,paid.smsClaimUntil-paid.updatedAt],[country,country==='MX'?6:5,undefined,300000])
+    assert.deepEqual([paid.smsCountry,paid.price,paid.smsPhone,paid.smsClaimUntil-paid.updatedAt],[country,country==='MX'?6:country==='GB'?5:10,undefined,300000])
     await s.step('acquire-phone',1)
     const first=await s.check(2,'session','locked',1,0)
-    assert.match(first.smsPhone,country==='MX'?/^\+52 DEMO/:/^\+44 DEMO/)
+    assert.ok(first.smsPhone.startsWith(dial+' DEMO'))
     assert.equal(first.smsDemo.phoneExpiresAt-first.updatedAt,180000)
     assert.equal(first.smsDemo.expiresAt-first.updatedAt,600000)
     s.at(first.smsDemo.nextSwapAt-1)
@@ -2707,6 +2708,7 @@ for (const country of ['MX','GB']) {
     await s.step('replace-demo',2)
     const next=await s.check(3,'session','locked',2,1)
     assert.notEqual(next.smsPhone,first.smsPhone)
+    assert.ok(next.smsPhone.startsWith(dial+' DEMO'))
     assert.equal(next.smsDemo.expiresAt,first.smsDemo.expiresAt)
     assert.equal(next.smsDemo.phoneExpiresAt-first.smsDemo.phoneExpiresAt,30000)
     assert.equal((await s.act(s.id,'receive-demo',2)).status,409)

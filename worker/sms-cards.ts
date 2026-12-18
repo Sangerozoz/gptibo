@@ -1,3 +1,4 @@
+import { isSmsCountry, type SmsCountry } from '../shared/sms-countries.ts'
 import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
@@ -70,7 +71,7 @@ export async function smsCards(request: Request, env: Env) {
   ).bind(crypto.randomUUID(),'sms-card-'+action,target,note,now)
   if (data.action==='generate') {
     const {country,count,days}=data
-    if (country!=='GB' && country!=='MX') throw new ApiError('请选择英国或墨西哥。')
+    if (!isSmsCountry(country)) throw new ApiError('请选择支持的接码国家。')
     if (typeof count!=='number'||!Number.isInteger(count)||count<1||count>100 ||
         typeof days!=='number'||!Number.isInteger(days)||days<1||days>3650)
       throw new ApiError('数量限 1 至 100 张，有效期限 1 至 3650 天。')
@@ -146,10 +147,10 @@ export async function smsCards(request: Request, env: Env) {
 export async function availableCard(env:Env, order:Order, input:unknown) {
   if (order.partner_id || typeof input !== 'string') throw new ApiError('请输入接码卡密。')
   const code=input.trim().toUpperCase()
-  if (!/^(?:SMS|[A-Z0-9]{4})-(GB|MX)-[0-9A-F]{32}$/.test(code)) throw new ApiError('接码卡密格式不正确。',409)
+  if (!/^(?:SMS|[A-Z0-9]{4})-[A-Z]{2}-[0-9A-F]{32}$/.test(code)) throw new ApiError('接码卡密格式不正确。',409)
   await sweepDemo(env)
   const card=await env.INTEREST_DB.prepare("SELECT id,country FROM sms_cards WHERE digest=? AND status='available' AND state='enabled' AND (expires_at IS NULL OR expires_at>?)")
-    .bind(await hash(code),Date.now()).first<{id:string;country:'GB'|'MX'}>()
-  if (!card) throw new ApiError('卡密不可用，请核对卡密或已有订单。',409)
+    .bind(await hash(code),Date.now()).first<{id:string;country:SmsCountry}>()
+  if (!card || !isSmsCountry(card.country)) throw new ApiError('卡密不可用，请核对卡密或已有订单。',409)
   return card
 }

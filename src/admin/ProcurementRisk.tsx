@@ -1,3 +1,4 @@
+import { smsCountryCodes, countryLabel } from '@/lib/sms-country'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,7 +9,7 @@ import './direct-store.css'
 
 const endpoint = '/api/admin/procurement-risk'
 const limits = { limit:'单笔上限', hour:'滚动 1 小时上限', day:'滚动 24 小时上限', threshold:'人工审批门槛' }
-const labels: Record<string,string> = { GB:'英国', MX:'墨西哥' }
+const labels: Record<string,string> = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
 type Supplier = Record<keyof typeof limits, number> & {
   id:string; name:string; version:number; paused:boolean; failures:number; maxFailures:number
   hourUsed:number; dayUsed:number; prices:Record<string,number>; alerts:string[]

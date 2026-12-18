@@ -533,8 +533,6 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
   .header-actions .support-button>span { display:none; }
 }
 
-.sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
-.sms-countries > div { position:relative; display:grid; gap:8px; padding:16px; border:1px solid var(--border); border-radius:14px; background:var(--card) }
-.sms-countries > div > span { font-size:34px; line-height:1.1 }
-.sms-countries > div > div { font-size:20px; font-weight:600; overflow-wrap:anywhere }
-.sms-countries small { font-size:12px; font-weight:400; color:var(--muted-foreground) }
+.sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.sms-countries > div { display:flex; align-items:center; padding:12px 8px; border:1px solid var(--border); border-radius:12px; background:var(--card); font-size:13px }
+@media (max-width:480px) { .sms-countries > div { padding:10px 4px; font-size:11px; justify-content:center } }

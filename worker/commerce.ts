@@ -268,7 +268,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
           ? await availableCard(env,o,data.cdk) : undefined
         if (action === 'pay' && !card && (data.cdk !== undefined || env.simulatePaymentForTests?.() !== true))
           throw new ApiError('CDK 兑换暂未开放。', 409)
-        const matched = card ? {...o, demo_country:card.country, price_cents:(await demoCountryPrices(env))[card.country]} : o
+        // New card regions use the base plan's retail price until individually priced.
+        const matched = card ? {...o, demo_country:card.country, price_cents:
+          card.country === 'GB' || card.country === 'MX' ? (await demoCountryPrices(env))[card.country]
+            : (await env.INTEREST_DB.prepare("SELECT price_cents FROM catalog_plans WHERE id='codex-sms-once'").first<{price_cents:number}>())!.price_cents} : o
         if (localRisk && action === 'pay') await checkDemoBudget(env,matched)
         if (localRisk && action === 'retry' && await env.INTEREST_DB.prepare('SELECT 1 FROM risk_quotes WHERE id=?').bind(o.id).first())
           throw new ApiError('该采购已结束，不可重复执行。',409)

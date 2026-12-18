@@ -1,4 +1,4 @@
-import { countryLabel } from '@/lib/sms-country'
+import { countryLabel, smsCountryCodes } from '@/lib/sms-country'
 import { SmsCodeForm } from './cdk-payment'
 import { MembershipScene } from './membership-scene'
 import { ArrowDown, ArrowRight, Check, ChevronRight, CircleHelp, LockKeyhole, ShieldCheck, UserRound, Wallet } from 'lucide-react'
@@ -31,7 +31,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
         <div className="product-heading"><ProductMark productId={product.id} /><div><h2>{product.name}</h2><p>单次短信接码</p></div></div>
         <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>输入卡密后自动匹配国家，在订单中获取手机号和验证码。</p></div>
         <div className="plan-label"><span>支持国家</span><span>无需手动选择</span></div>
-        <div className="sms-countries">{(['MX','GB'] as const).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}</div>
+        <div className="sms-countries">{smsCountryCodes.map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}</div>
         {rules && <div className="plan-features"><span><Check size={14} />单号 {rules.phoneMinutes} 分钟</span><span><Check size={14} />整单 {rules.minutes} 分钟</span><span><Check size={14} />最多换号 {rules.swaps} 次</span></div>}
         <div className="product-bottom"><ShieldCheck size={15} /><span>订单进度可查</span><button className="text-button" onClick={help}>兑换须知 <ChevronRight size={13} /></button></div>
       </div>
