@@ -14,11 +14,12 @@ const endpoint = '/api/admin/sms-cards'
 const countries = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
 const statuses = { available:'未使用', locked:'使用中', used:'已使用' }
 const states = {enabled:'已启用', disabled:'已停用', banned:'已封禁'}
+const tabs = {...statuses,banned:'已封禁'}
 const initial = {q:'', country:'', status:'available', state:''}
 const options = (items:Record<string,string>) => Object.entries(items).map(([value,label])=>({value,label}))
 const filters = [
   ['country','全部国家',countries],
-  ['state','全部管理状态',{...states,expired:'已过期'}],
+  ['state','全部管理状态',{enabled:states.enabled,disabled:states.disabled}],
 ] as const
 type Card = {
   id:string; country:SmsCountry; status:keyof typeof statuses; state:keyof typeof states
@@ -43,7 +44,7 @@ export function SmsCards({revision}:{revision:number}) {
   useEffect(()=>{
     const next=Math.min(...(data?.cards ?? []).map(c=>c.expiresAt ?? Infinity).filter(t=>t>now))
     if (!Number.isFinite(next)) return
-    const timer=window.setTimeout(()=>setNow(Date.now()),Math.min(2147483647,Math.max(1,next-Date.now())))
+    const timer=window.setTimeout(()=>{setNow(Date.now());setRefresh(v=>v+1)},Math.min(2147483647,Math.max(1,next-Date.now())))
     return ()=>window.clearTimeout(timer)
   },[data,now])
   const [country,setCountry] = useState<string>(defaultSmsCountry)
@@ -164,21 +165,22 @@ export function SmsCards({revision}:{revision:number}) {
     })
   }
   const pages=data ? Math.max(1,Math.ceil(data.total/data.pageSize)) : 1
+  useEffect(()=>{ if (!loading && data && page>pages) setPage(pages) },[data,loading,page,pages])
   const feedback=<>{failure && <p className="admin-error" role="alert">{failure}</p>}
     {notice && <p role="status" className="admin-subtle">{notice}</p>}</>
   return <section className="admin-panel">
     <Tabs value={query.status} className="gap-0" onValueChange={value=>{
-      setQuery(current=>({...current,status:String(value)}))
+      setQuery(current=>({...current,status:String(value),state:value==='banned'?'':current.state}))
       setSelected([])
       setPage(1)
     }}>
       <TabsList variant="line" aria-label="卡密使用状态" className="mx-4 mt-4">
-        {Object.entries(statuses).map(([value,label])=><TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+        {Object.entries(tabs).map(([value,label])=><TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
       </TabsList>
       <TabsContent key={query.status} value={query.status} className="min-w-0">
     <form className="admin-filters" onSubmit={filter}>
       <div className="admin-search"><Search size={16}/><Input aria-label="查找接码卡密" placeholder="前缀、尾号或订单号" autoComplete="off" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-      {filters.map(([key,label,items])=><AdminSelect key={key} label={label}
+      {filters.filter(([key])=>key!=='state' || query.status!=='banned').map(([key,label,items])=><AdminSelect key={key} label={label}
         options={[{value:'all',label},...options(items)]} value={query[key] || 'all'}
         onChange={value=>{setQuery({...query,[key]:value==='all'?'':value});setPage(1)}}/>)}
       <Button type="submit" variant="outline">查询</Button>
@@ -213,7 +215,7 @@ export function SmsCards({revision}:{revision:number}) {
             <Button size="icon" variant="ghost" aria-label={'快捷复制 '+masked(card)} title="复制卡密" disabled={pending || inactive || !card.copyable} onClick={()=>copyCards([card])}><Copy size={14}/></Button>
           </div>{card.orderId && <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>}</td>
           <td>{countries[card.country]}</td>
-          <td>{card.revoked ? '已作废' : card.state==='banned' ? '已封禁' : expired && card.status!=='used' ? '已过期' : statuses[card.status]}
+          <td>{card.revoked || card.state==='banned' || expired ? '已封禁' : statuses[card.status]}
             {card.uses>0 && <button className="block mt-1 cursor-pointer text-primary hover:underline" disabled={busy} onClick={()=>history(card)}>使用记录</button>}
           </td>
           <td><Switch className="disabled:grayscale" aria-label={'启用 '+masked(card)} checked={!inactive && enabled}
@@ -279,7 +281,7 @@ export function SmsCards({revision}:{revision:number}) {
         </>}
         {modal?.kind==='ban' && <>
           <DialogHeader><DialogTitle>永久封禁卡密？</DialogTitle>
-            <DialogDescription>{modal.cards.length===1 ? masked(modal.cards[0]) : '选中的 '+modal.cards.length+' 张卡密'} 将永久作废，无法恢复。使用中的订单将立即终止。</DialogDescription>
+            <DialogDescription>{modal.cards.length===1 ? masked(modal.cards[0]) : '选中的 '+modal.cards.length+' 张卡密'} 将被永久封禁，无法恢复。使用中的订单将立即终止。</DialogDescription>
           </DialogHeader>
           {feedback}
           <div className="flex justify-end gap-3"><Button variant="outline" disabled={busy} onClick={()=>open()}>取消</Button>

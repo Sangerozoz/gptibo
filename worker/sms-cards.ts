@@ -33,12 +33,24 @@ async function listCards(request:Request,env:Env) {
   const pageSize=20
   const filters:string[]=[]
   const args:Value[]=[]
-  for (const column of ['country','status','state']) {
+  const now=Date.now()
+  const revoked="EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned')"
+  const blocked=`(state='banned' OR (expires_at IS NOT NULL AND expires_at<=?) OR ${revoked})`
+  const tab=p.get('status')
+  if (tab) {
+    filters.push(tab==='banned' ? blocked : 'NOT '+blocked)
+    args.push(now)
+    if (tab!=='banned') {
+      filters.push('status=?')
+      args.push(tab)
+    }
+  }
+  for (const column of ['country','state']) {
     const value=p.get(column)
     if (!value) continue
     if (column==='state' && value==='expired') {
       filters.push('expires_at<=?')
-      args.push(Date.now())
+      args.push(now)
     } else {
       filters.push(column+'=?')
       args.push(value)
@@ -55,10 +67,10 @@ async function listCards(request:Request,env:Env) {
   const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,state,expires_at AS expiresAt,
       created_at AS createdAt,order_id AS orderId,
       (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,
-      EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned') AS revoked,ciphertext IS NOT NULL AS copyable
+      ${revoked} AS revoked,ciphertext IS NOT NULL AS copyable
       FROM sms_cards${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`)
     .bind(...args,pageSize,(page-1)*pageSize).all<{copyable:number;revoked:number;status:string;state:string;expiresAt:number|null}>()
-  return json({cards:rows.results.map(c=>({...c,revoked:!!c.revoked,copyable:!!c.copyable && c.status!=='used' && c.state!=='banned' && (c.expiresAt===null || c.expiresAt>Date.now())})),total:count?.n??0,page,pageSize})
+  return json({cards:rows.results.map(c=>({...c,revoked:!!c.revoked,copyable:!!c.copyable && !c.revoked && c.status!=='used' && c.state!=='banned' && (c.expiresAt===null || c.expiresAt>now)})),total:count?.n??0,page,pageSize})
 }
 
 export async function smsCards(request: Request, env: Env) {
