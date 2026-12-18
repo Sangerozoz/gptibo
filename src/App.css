@@ -535,8 +535,13 @@ body:has(.catalog) #main-content { min-height:calc(100svh - 290px); }
 
 .sms-countries { margin-top:12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 .sms-countries > div { display:flex; align-items:center; padding:12px 8px; border:1px solid var(--border); border-radius:12px; background:var(--card); font-size:13px }
-.sms-countries > .sms-flag-row { justify-content:center; container-type:inline-size; gap:min(4%, 8px); direction:ltr }
+.sms-countries > .sms-flag-row { justify-content:center; container-type:inline-size; flex-wrap:wrap; gap:2px min(4%, 8px); direction:ltr }
+.sms-flag-row strong { white-space:nowrap }
 .sms-flag-row span { font-size:min(14cqi, 16px); line-height:1 }
+@container (max-width: 115px) {
+  .sms-flag-row strong { width:100%; text-align:center; line-height:1.1 }
+  .sms-flag-row span { font-size:min(12cqi, 12px) }
+}
 @media (max-width:480px) { .sms-countries > div { padding:10px 4px; font-size:11px; justify-content:center } }
 
 .sms-checkout .sms-claim-country { flex-direction:column; justify-content:center; gap:4px; padding:12px; margin-bottom:14px }

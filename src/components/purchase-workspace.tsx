@@ -33,7 +33,8 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
         <div className="plan-label"><span>支持国家</span><span>无需手动选择</span></div>
         <div className="sms-countries">
           {smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
-          <div className="sms-flag-row" role="img" aria-label={smsCountryCodes.map(code=>smsCountries[code].name).join('、')} title={smsCountryCodes.map(code=>smsCountries[code].name).join('、')}>
+          <div className="sms-flag-row" role="img" aria-label={'更多国家，'+smsCountryCodes.map(code=>smsCountries[code].name).join('、')} title={smsCountryCodes.map(code=>smsCountries[code].name).join('、')}>
+            <strong>更多</strong>
             {(['FR','DE','US','BR','IN'] as const).map(code=><span key={code} aria-hidden="true">{smsCountries[code].flag}</span>)}
           </div>
         </div>
