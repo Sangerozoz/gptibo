@@ -2676,7 +2676,7 @@ async function lifecycle(t:import('node:test').TestContext,country='MX') {
     return (await r.json()).order
   }
   const start=async()=>{await step('pay',0);return step('acquire-phone',1)}
-  const history=async():Promise<Array<{phone:string;country:string;code:string|null;orderId:string}>>=>{
+  const history=async():Promise<Array<{phone:string;country:string;code:string|null;orderId:string;phoneBanned:number}>>=>{
     const card=(await s.list())[0]
     return (await (await s.request('/api/admin/sms-cards',{action:'history',id:card.id},s.admin)).json()).usage
   }
@@ -2844,4 +2844,54 @@ test('SMS lifecycle: denied swap keeps existing phone usable through receipt',as
   assert.equal(retained.smsDemo.phoneExpiresAt,first.smsDemo.phoneExpiresAt)
   await s.step('receive-demo',2)
   await s.check(3,'success','used',1,0)
+})
+
+test('SMS cancellation: ban only the current phone, return card once, redeem with a different phone',async t=>{
+  const s=await lifecycle(t)
+  const paid=await s.step('pay',0)
+  assert.equal((await s.act(s.id,'cancel-sms',paid.version)).status,409)
+  const first=await s.step('acquire-phone',1)
+  s.at(first.smsDemo.nextSwapAt)
+  const second=await s.step('replace-demo',2)
+  assert.equal((await s.act(s.id,'cancel-sms',2)).status,409)
+  const results=await Promise.all([s.act(s.id,'cancel-sms',3),s.act(s.id,'cancel-sms',3)])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const closed=await s.read()
+  assert.deepEqual([closed.status,closed.smsCardStatus,closed.smsPhone,orderLabel(closed)],['cancelled','returned',undefined,'已取消 · 卡密已退回'])
+  assertSmsLedger(s,2,2)
+  assert.equal((await s.list())[0].status,'available')
+  const usage=await s.history()
+  assert.deepEqual(usage.map(u=>[u.phone,u.phoneBanned,u.code]),[[second.smsPhone,1,null],[first.smsPhone,0,null]])
+  const next=await s.create()
+  assert.equal((await s.redeem(next)).status,200)
+  const phone=(await (await s.act(next,'acquire-phone',1)).json()).order.smsPhone
+  assert.match(phone,/^\+52 DEMO/)
+  assert.notEqual(phone,second.smsPhone)
+  for (const action of ['cancel-sms','receive-demo','replace-demo']) assert.equal((await s.act(s.id,action,4)).status,409)
+  assert.equal((await s.act(next,'receive-demo',2)).status,200)
+  assert.equal((await s.list())[0].status,'used')
+  assertSmsLedger(s,2,2)
+})
+
+for(const winner of ['cancel-sms','receive-demo']) {
+  test('SMS cancellation: terminal '+winner+' blocks the other action',async t=>{
+    const s=await lifecycle(t)
+    await s.start()
+    await s.step(winner,2)
+    assert.equal((await s.act(s.id,winner==='cancel-sms'?'receive-demo':'cancel-sms',3)).status,409)
+    await sweepDemo(s.env)
+    assertSmsLedger(s,1,winner==='cancel-sms'?1:0)
+    assert.equal((await s.list())[0].status,winner==='cancel-sms'?'available':'used')
+  })
+}
+
+test('SMS cancellation: concurrent receipt and cancellation have exactly one winner',async t=>{
+  const s=await lifecycle(t)
+  await s.start()
+  const results=await Promise.all([s.act(s.id,'receive-demo',2),s.act(s.id,'cancel-sms',2)])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const received=results[0].ok
+  assert.equal((await s.read()).status,received?'success':'cancelled')
+  assert.equal((await s.list())[0].status,received?'used':'available')
+  assertSmsLedger(s,1,received?0:1)
 })

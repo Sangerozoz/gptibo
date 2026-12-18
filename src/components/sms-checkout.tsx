@@ -93,7 +93,7 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   if (paused && !order.smsPhone) return <div className="order-service-paused">卡密已停用，无法获取新号码，订单仍按原时间到期。请联系商家。<Button variant="outline" className="mt-3" onClick={()=>onUpdated?.()}>刷新状态</Button></div>
   if (order.smsCardStatus === 'returned') return <div className="sms-checkout"><div className="result-body">
     <div className="result-icon warning"><TriangleAlert size={30} /></div>
-    <h3>订单超时，卡密已退回</h3><p>{order.smsCardPaused ? '卡密退回时为停用状态，需商家重新启用后才能兑换。' : '重新下单时可使用原卡密。'}</p>
+    <h3>{order.status==='cancelled' ? '订单已取消' : '订单超时'}，卡密已退回</h3><p>{order.smsCardPaused ? '卡密退回时为停用状态，需商家重新启用后才能兑换。' : '重新下单时可使用原卡密。'}</p>
     <Button className="primary-action sms-result-action" onClick={() => onOpenChange(false)}>返回商品页</Button>
   </div></div>
   const claimExpired = order.smsClaimUntil && order.status === 'failed' && !order.smsDemo
@@ -117,6 +117,11 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
         <details className="sms-demo-options" open={optionsOpen} onToggle={event => setOptionsOpen(event.currentTarget.open)}><summary>测试场景</summary><label htmlFor="sms-outcome">接收结果</label><select id="sms-outcome" value={outcome} onChange={event => setOutcome(event.target.value)}><option value="success">收到验证码</option><option value="failed">接码超时</option></select></details>
         <AsyncButton className="primary-action" loading={pendingAction?.startsWith('submit-')} pendingLabel="正在发起查询" onClick={() => action(outcome === 'failed' ? 'submit-failed' : 'submit-success')}><Search size={16} />查询结果 <ArrowRight /></AsyncButton>
       </>}
+      {card && order.mode==='demo' && order.status==='session' && order.smsPhone && order.smsDemo &&
+        <div className="mt-4 grid gap-2 text-center">
+          <Button type="button" variant="outline" className="text-destructive" disabled={busy} onClick={()=>action('cancel-sms')}>{pendingAction==='cancel-sms'?'正在取消…':'取消订单'}</Button>
+          <p className="text-xs text-muted-foreground">取消后将封禁当前号码，{paused?'卡密仍保留停用状态。':'原卡密可再次兑换。'}</p>
+        </div>}
       {card && order.status === 'session' && ['localhost','127.0.0.1'].includes(location.hostname) &&
         <Button type="button" variant="ghost" className="mt-3" onClick={() => action('expire-demo')}>模拟整单超时并退回卡密</Button>}
       {order.status === 'processing' && <div className="result-body" role="status"><div className="result-icon"><LoaderCircle className="processing-spinner" size={34} strokeWidth={1.5} /></div><h3>正在查询短信结果</h3><p>你可以关闭窗口，稍后从订单查看。<br />测试结果约 5 秒返回。</p><div className="processing-track"><span /></div><Button variant="outline" className="primary-action sms-result-action" onClick={onOrders}>查看我的订单</Button></div>}

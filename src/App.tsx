@@ -136,7 +136,8 @@ function App() {
   const smsCode = useRef('')
   const beginPurchase = () => { if (productHidden || !store.checkoutEnabled) return; setPurchaseDraft({ plan: plan.id, price: plan.price, purchaseNote: store.catalog.find(item => item.id === plan.id)?.purchase_note, supportsWarranty: store.catalog.find(item => item.id === plan.id)?.supports_warranty !== false }); setAcceptedPlan(null); setEmailOpen(true); setPurchaseNoticeOpen(true); setCheckoutOpen(true) }
   // Preserve the current step until the popup finishes its exit transition.
-  const changeCheckoutOpen = (open: boolean) => { if (!open) smsCode.current = ''; setCheckoutOpen(open) }
+  const cancellingOrder = useRef<string | undefined>(undefined)
+  const changeCheckoutOpen = (open: boolean) => { if (!open) { smsCode.current = ''; cancellingOrder.current = undefined } setCheckoutOpen(open) }
   const create = async (email: string, username?: string, preflightToken?: string, paymentMethod?: string, expectedFeeBps?: number, turnstileToken?: string, couponCode?: string, couponPrice?: number) => { if (acceptedPlan !== purchaseDraft.plan) { setPurchaseNoticeOpen(true); return } const order = await store.create(purchaseDraft.plan, couponPrice ?? purchaseDraft.price, email, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, purchaseDraft.supportsWarranty, couponCode, purchaseDraft.smsCountry); if (order) {
     const code = smsCode.current
     smsCode.current = ''
@@ -147,7 +148,14 @@ function App() {
       await store.redeemSms(order, code)
     }
   } }
-  const onAction = (id: string, action: OrderAction, cdk?: string) => { void store.action(id, action, cdk) }
+  const onAction = (id: string, action: OrderAction, cdk?: string) => {
+    if (action==='cancel-sms') cancellingOrder.current=id
+    void store.action(id, action, cdk).then(result=>{
+      if (action==='cancel-sms' && result?.status==='cancelled' && result.smsCardStatus==='returned') {
+        if (cancellingOrder.current===id) changeCheckoutOpen(false)
+      }
+    })
+  }
   const filtered = orders.filter(o => o.id.toLowerCase().includes(query.toLowerCase().trim()) && (filter === 'all' || (filter === 'refund' ? Boolean(o.refundHold || o.refundedCents) : filter === 'active' ? ['pending', 'session', 'processing', 'failed'].includes(o.status) && (o.refundedCents ?? 0) < Math.round(o.price * 100) : o.status === 'success' && (o.refundedCents ?? 0) < Math.round(o.price * 100))))
   if (store.shopUnavailable) return <main className="empty-orders page-width"><div className="brand footer-brand"><ShopBrand name={t('商店')} /></div><h1>{t('这间商店暂不可用')}</h1><p>{t('推广链接可能有误，或代理已暂停服务。已有订单仍可在平台查询。')}</p><div className="unavailable-shop-links"><a href="/">{t('返回平台商店')}<ArrowRight size={15} /></a><a href="/orders">{t('查询已有订单')}<ArrowRight size={15} /></a></div></main>
   return <div className="store-layout">

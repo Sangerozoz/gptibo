@@ -25,7 +25,7 @@ type Card = {
   revoked:boolean; uses:number; suffix:string; prefix:string|null; createdAt:number; expiresAt:number|null; orderId:string|null; copyable:boolean
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
-type Usage = { revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
+type Usage = { phoneBanned:number; revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
 type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';cards:Card[]} | {kind:'codes';codes:string[]}
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
@@ -240,7 +240,7 @@ export function SmsCards({revision}:{revision:number}) {
           <div className="grid gap-3 max-h-[55vh] overflow-y-auto">
             {modal.usage.map((u,i)=><div key={i} className="admin-panel grid gap-2 p-4 text-sm">
               <div className="flex items-center justify-between gap-3"><strong>{countries[u.country]}</strong>
-                <span className="admin-subtle">{u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
+                <span className="admin-subtle">{u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.phoneBanned ? '号码已封禁 · 卡密已退回' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
               <div>手机号　{u.phone || '未取号'}</div>
               <div>验证码　<strong>{u.code || '—'}</strong></div>
               <small className="text-muted-foreground break-all">{u.orderId}</small>

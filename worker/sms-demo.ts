@@ -102,12 +102,16 @@ export async function demoView(env:Env,o:Order) {
 export async function demoTransition(env:Env, o:Order, action:string):Promise<Order> {
   const db = env.INTEREST_DB
   const now = Date.now()
-  const forced = action==='expire-demo' && !!o.sms_card_id
+  const cancel = action==='cancel-sms'
+  if (cancel && (!o.sms_card_id || !o.sms_phone || o.sms_card_state==='banned' || o.refund_hold || o.redemption_blocked || o.refunded_cents>=o.price_cents))
+    throw new ApiError('当前订单不能取消。',409)
+  const forced = (cancel || action==='expire-demo') && !!o.sms_card_id
   const expiry = forced || action === 'demo-expire'
   const claimDue = !!o.demo_claim_until && o.demo_claim_until <= now
   const reason = o.sms_card_state==='disabled' ? '接码超时，订单结束，卡密保持停用。' : o.sms_card_id ? '接码超时，卡密已退回。' : claimDue ? '本地模拟：首号未在规定时间内领取，释放额度并登记退款。' : '本地模拟：有效期内未收到验证码，已回收测试号码，申请退款。'
   const numberDue = !!o.demo_phone_until && o.demo_phone_until <= now
   const orderDue = !!o.demo_until && o.demo_until <= now
+  if (cancel && (numberDue || orderDue)) throw new ApiError('号码已到期，请刷新订单。',409)
   const releaseOnly = expiry && !forced && !orderDue && numberDue && !!o.demo_left && (o.demo_next ?? 0) < (o.demo_until ?? 0)
   const receive = action === 'receive-demo'
   const swap = action === 'replace-demo'
@@ -124,10 +128,16 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   const base = " WHERE id=? AND version=? AND status='session' AND mode='demo' AND payment_status='simulated'"
   const active = base + ' AND refund_hold=0 AND redemption_blocked=0 AND refunded_cents<price_cents'
   const suffix = Number((o.demo_last_phone ?? o.sms_phone ?? '46').slice(-2))
-  const fixture = (o.demo_country ? smsCountries[o.demo_country].dial + ' DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
+  // A returned card must never be assigned its cancelled fixture again.
+  const issueIndex = o.sms_card_id && (swap || acquire)
+    ? (await db.prepare('SELECT count(*) AS n FROM sms_card_phones p JOIN orders x ON x.id=p.order_id WHERE x.sms_card_id=?').bind(o.sms_card_id).first<{n:number}>())!.n
+    : null
+  const fixture = issueIndex !== null && o.demo_country
+    ? smsCountries[o.demo_country].dial+' DEMO-'+String(147+issueIndex).padStart(4,'0')
+    : (o.demo_country ? smsCountries[o.demo_country].dial + ' DEMO-01' : '+1 202-555-01') + String((suffix + 1) % 100).padStart(2,'0')
   const write = expiry
     ? db.prepare(`UPDATE orders SET status=${releaseOnly && o.sms_card_id ? "CASE WHEN sms_card_state='disabled' THEN 'failed' ELSE ? END" : '?'},sms_phone=NULL,demo_phone_until=NULL,demo_reserved_cost=NULL,version=version+1,updated_at=?,last_event_id=?
-       ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
+       ${base} AND (?=1 OR demo_until<=? OR demo_phone_until<=? OR demo_claim_until<=?)`).bind(cancel?'cancelled':releaseOnly?'session':'failed',now,event,o.id,o.version,Number(forced),now,now,now)
     : receive
     ? db.prepare(`UPDATE orders SET status='success',version=version+1,updated_at=?,last_event_id=?
        ${active} AND demo_until>? AND demo_phone_until>?`).bind(now,event,o.id,o.version,now,now)
@@ -149,7 +159,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
     SELECT ?,id,?,${releaseOnly ? "CASE WHEN status='failed' THEN 'demo-expire' ELSE ? END" : '?'},'session',status,
       ${releaseOnly ? "CASE WHEN status='failed' THEN '接码超时，订单结束，卡密保持停用。' ELSE ? END" : '?'},version,?
       FROM orders WHERE id=? AND last_event_id=?`)
-    .bind(event,expiry?'system':'customer',releaseOnly?'demo-release':action,releaseOnly?'单号到期，回收测试号码':expiry?reason:receive?'模拟收码完成':swap?'更换测试号码':'领取测试号码',now,o.id,event)]
+    .bind(event,expiry && !cancel?'system':'customer',releaseOnly?'demo-release':action,cancel?'用户取消订单，封禁当前测试号码并退回卡密':releaseOnly?'单号到期，回收测试号码':expiry?reason:receive?'模拟收码完成':swap?'更换测试号码':'领取测试号码',now,o.id,event)]
   if (o.sms_phone && (swap || expiry)) statements.push(db.prepare(`INSERT INTO sms_demo_ledger
     SELECT ?,id,'return',(SELECT amount FROM sms_demo_ledger WHERE order_id=? AND kind='issue' ORDER BY rowid DESC LIMIT 1),?
     FROM orders WHERE id=? AND last_event_id=?`).bind(crypto.randomUUID(),o.id,now,o.id,event))
@@ -164,7 +174,7 @@ export async function demoTransition(env:Env, o:Order, action:string):Promise<Or
   await db.batch(statements)
   const current = await db.prepare('SELECT * FROM orders WHERE id=?').bind(o.id).first<Order>()
   if (!current) throw new ApiError('未找到订单。',404)
-  if (current.last_event_id !== event && !expiry) {
+  if (current.last_event_id !== event && (!expiry || cancel)) {
     if (current.version === o.version && (swap || acquire)) return blocked(env,'模拟采购预算或每小时取号额度不足，请稍后再试。')
     throw new ApiError('订单已更新，请刷新后再操作。',409)
   }

@@ -49,7 +49,7 @@ const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Prom
   contacts.set(owner, settings)
   const [support, fulfillment] = await Promise.all([settings, rechargeSummary(env, o)])
   if (fulfillment) Object.assign(fulfillment, { syncError })
-  return { ...publicOrder(o), smsCardStatus: o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':o.status==='failed'?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
+  return { ...publicOrder(o), smsCardStatus: o.sms_card_id ? (o.sms_card_state==='banned'?'banned':o.status==='session' && o.sms_card_state==='disabled'?'disabled':o.status==='success'?'used':(o.status==='failed'||o.status==='cancelled')?'returned':'locked') : undefined, smsCardPaused: o.sms_card_state==='disabled' || undefined, smsCountry: o.demo_country ?? undefined, smsDemo: await demoView(env,o), xgift: await xgiftSummary(env, o), manualFulfillment: isLegacyManualOrder(o, Boolean(fulfillment)) || Boolean(emailProduct(o.plan)), delivery: await emailDeliverySummary(env, o), supportContacts: support.contacts, refundHold: !!o.refund_hold || !!fulfillment?.financialHold, fulfillment }
 }
 async function orderPartnerSource(env: Env, order: Order): Promise<OrderPartnerSource | null> {
   if (!order.partner_id) return null
@@ -279,6 +279,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
           return json({ order: await customerOrder(env,await reserveDemoPayment(env,matched,card?.id)) })
         }
         if (o.sms_card_state==='banned') throw new ApiError('卡密已封禁，订单已终止。',409)
+        if (action==='cancel-sms' && localRisk && o.sms_card_id) {
+          return json({order:await customerOrder(env,await demoTransition(env,o,action))})
+        }
         if (o.sms_card_state==='disabled' && !(action==='receive-demo' && o.sms_phone) && action!=='expire-demo') throw new ApiError('卡密已停用，不能取号或换号。',409)
         if (localRisk && o.sms_card_id && action==='expire-demo') {
           return json({order:await customerOrder(env,await demoTransition(env,o,'expire-demo'))})
