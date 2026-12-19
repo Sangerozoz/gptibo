@@ -181,6 +181,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const rateKey = 'orders:' + await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
       if (!(await env.INTEREST_LIMITER.limit({ key: rateKey })).success) throw new ApiError('创建订单较频繁，请稍后再试。', 429)
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
+      // A card redemption must never fall through to a regular paid checkout.
+      if (data.cdk !== undefined && (!localRisk || data.plan !== 'codex-sms-once' || supplierCheckoutEnabled(env)))
+        throw new ApiError('当前暂未开放卡密兑换，未创建订单。', 409)
       const email = emailValue(data.email)
       const partner = await resolvePartner(env, data.partner)
       if (smsDemoClosed && data.plan === 'codex-sms-once') {

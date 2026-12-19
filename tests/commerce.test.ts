@@ -596,6 +596,33 @@ test('orders use server prices, idempotent creation, owner isolation and durable
   assert.equal((await s.request('/api/orders', { email: 'buyer@example.test', plan: 'plus', expectedPrice: 13900, key: crypto.randomUUID() }, a, 'https://evil.test')).status, 403)
 })
 
+test('public checkout never converts a local SMS redemption into a paid order', async t => {
+  const s = await setup()
+  t.after(() => s.db.close())
+  const buyer = await s.buyer()
+  const old = await s.create(buyer, 'codex-sms-once', 1000)
+  s.env.ORDER_TESTING_ENABLED = 'false'
+  const catalog = await (await s.request('/api/catalog')).json()
+  const plan = catalog.plans.find((p:{id:string}) => p.id === 'codex-sms-once')
+  assert.equal(plan.enabled, 0)
+  assert.equal(plan.singleTest, undefined)
+  assert.equal(plan.smsRules, undefined)
+  const data = {email:'buyer@example.test',plan:plan.id,expectedPrice:1000,cdk:'test-only',key:crypto.randomUUID()}
+  for (const testing of ['false','true']) {
+    s.env.ORDER_TESTING_ENABLED = testing
+    const response = await s.request('/api/orders',data,buyer)
+    assert.equal(response.status,409)
+    assert.match((await response.json()).error,/未创建订单/)
+  }
+  s.env.ORDER_TESTING_ENABLED = 'false'
+  for (const action of ['trial-buy','trial-check','trial-cancel']) {
+    const response = await s.request('/api/orders/'+old.id+'/demo-actions',{action,version:0},buyer)
+    assert.equal(response.status,409)
+  }
+  assert.equal((await s.request('/api/orders/'+old.id,undefined,buyer)).status,200)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM orders').get()!.n,1)
+})
+
 test('public launch preparation closes new orders and legacy actions while preserving order and refund history', async t => {
   const s = await setup(); t.after(() => s.db.close())
   const buyer = await s.buyer(); const old = await s.create(buyer)
