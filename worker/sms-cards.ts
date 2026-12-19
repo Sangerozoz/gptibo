@@ -6,6 +6,7 @@ import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
 import type { Order } from './order-state.ts'
 
+export const revokedCardSql="EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned')"
 const encode = new TextEncoder()
 const hex = (bytes:Uint8Array) => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
 const random = (size:number) => crypto.getRandomValues(new Uint8Array(size))
@@ -36,8 +37,8 @@ async function listCards(request:Request,env:Env) {
   const filters:string[]=[]
   const args:Value[]=[]
   const now=Date.now()
-  const revoked="EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id AND sms_card_state='banned')"
-  const blocked=`(state='banned' OR (expires_at IS NOT NULL AND expires_at<=?) OR ${revoked})`
+
+  const blocked=`(state='banned' OR (expires_at IS NOT NULL AND expires_at<=?) OR ${revokedCardSql})`
   // The storage lock is released on cancellation. Group previously validated cards by usage history.
   const usageStatus="CASE WHEN status='available' AND EXISTS(SELECT 1 FROM orders WHERE sms_card_id=sms_cards.id) THEN 'locked' ELSE status END"
   const lastOrder="COALESCE(order_id,(SELECT id FROM orders WHERE sms_card_id=sms_cards.id ORDER BY created_at DESC,rowid DESC LIMIT 1))"
@@ -72,7 +73,7 @@ async function listCards(request:Request,env:Env) {
   const rows=await db.prepare(`SELECT id,prefix,suffix,country,status,${usageStatus} AS usageStatus,state,expires_at AS expiresAt,
       created_at AS createdAt,${lastOrder} AS orderId,
       (SELECT COUNT(*) FROM orders WHERE sms_card_id=sms_cards.id) AS uses,
-      ${revoked} AS revoked,ciphertext IS NOT NULL AS copyable
+      ${revokedCardSql} AS revoked,ciphertext IS NOT NULL AS copyable
       FROM sms_cards${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`)
     .bind(...args,pageSize,(page-1)*pageSize).all<{copyable:number;revoked:number;status:string;state:string;expiresAt:number|null}>()
   return json({cards:rows.results.map(c=>({...c,revoked:!!c.revoked,copyable:!!c.copyable && !c.revoked && c.status!=='used' && c.state!=='banned' && (c.expiresAt===null || c.expiresAt>now)})),total:count?.n??0,page,pageSize})
@@ -122,21 +123,24 @@ export async function smsCards(request: Request, env: Env) {
   if (data.action==='history') {
     if (typeof id!=='string') throw new ApiError('卡密编号无效。')
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
+      o.refunded_cents AS refundedCents,o.refund_hold AS refundHold,
+      (SELECT r.status FROM refund_cases r WHERE r.order_id=o.id ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1) AS refundStatus,
       a.issue_id AS purchaseId,a.amount AS purchaseAmount,a.state AS settlement,a.close_unknown AS closeUnknown,
       o.sms_card_state='banned' AS revoked,p.phone,(o.status='cancelled' AND p.phone=o.demo_last_phone) AS phoneBanned,p.issued_at AS issuedAt,p.demo_code AS code,p.phone=o.sms_phone AS currentPhone
       FROM orders o LEFT JOIN sms_card_phones p ON p.order_id=o.id
       LEFT JOIN sms_demo_purchases a ON a.order_id=p.order_id AND a.phone=p.phone AND a.order_version=p.seq
       WHERE o.sms_card_id=? AND o.mode='demo' ORDER BY o.created_at DESC,o.id,p.seq DESC`)
-      .bind(id).all<{orderId:string;phone:string|null;realId?:number}>()
+      .bind(id).all<{orderId:string;phone:string|null;realId?:number;channelPhase?:string}>()
     const archived=await db.prepare('SELECT order_id,supplier_id,issued_phone FROM local_cancelled_allocations WHERE card_id=?').bind(id).all<{order_id:string;supplier_id:number;issued_phone:string|null}>()
     const records=new Map(archived.results.map(r=>[r.order_id,r]))
     for(const item of usage.results){
       const previous=records.get(item.orderId)
-      if(previous){item.realId=previous.supplier_id;item.phone=previous.issued_phone}
+      if(previous){item.channelPhase='cancelled';item.realId=previous.supplier_id;item.phone=previous.issued_phone}
     }
-    const trial=await db.prepare('SELECT order_id,supplier_id,issued_phone,channel_id FROM local_single_test WHERE card_id=? AND supplier_id IS NOT NULL').bind(id).first<{order_id:string;supplier_id:number;issued_phone:string|null;channel_id:string}>()
+    const trial=await db.prepare('SELECT order_id,supplier_id,issued_phone,channel_id,phase FROM local_single_test WHERE card_id=? AND supplier_id IS NOT NULL').bind(id).first<{order_id:string;supplier_id:number;issued_phone:string|null;channel_id:string;phase:string}>()
     const entry=trial && usage.results.find(u=>u.orderId===trial.order_id)
     if(trial && entry){
+      entry.channelPhase=trial.phase
       entry.realId=trial.supplier_id
       entry.phone=trial.issued_phone
       if(!entry.phone){
@@ -157,7 +161,7 @@ export async function smsCards(request: Request, env: Env) {
       ids.some(v=>typeof v!=='string'||!v||v.length>64)) throw new ApiError('请选择 1 至 100 张不同的卡密。')
   await sweepDemo(env)
   const selected=JSON.stringify(ids)
-  const eligible=`id IN (SELECT value FROM json_each(?)) AND state!='banned' AND status!='used'
+  const eligible=`id IN (SELECT value FROM json_each(?)) AND state!='banned' AND status!='used' AND NOT ${revokedCardSql}
     AND (expires_at IS NULL OR expires_at>?)`
   const changed=()=>new ApiError('部分卡密已失效或状态已变更，请刷新后重新选择。',409)
   if (data.action==='copy') {
@@ -201,7 +205,7 @@ export async function availableCard(env:Env, order:Pick<Order,'partner_id'>, inp
   const code=input.trim().toUpperCase()
   if (!/^(?:SMS|[A-Z0-9]{4})-[A-Z]{2}-[0-9A-F]{32}$/.test(code)) throw new ApiError('接码卡密格式不正确。',409)
   await sweepDemo(env)
-  const card=await env.INTEREST_DB.prepare("SELECT id,country FROM sms_cards WHERE digest=? AND status='available' AND state='enabled' AND (expires_at IS NULL OR expires_at>?)")
+  const card=await env.INTEREST_DB.prepare(`SELECT id,country FROM sms_cards WHERE digest=? AND status='available' AND state='enabled' AND (expires_at IS NULL OR expires_at>?) AND NOT ${revokedCardSql}`)
     .bind(await hash(code),Date.now()).first<{id:string;country:SmsCountry}>()
   if (!card || !isSmsCountry(card.country)) throw new ApiError('卡密不可用，请核对卡密或已有订单。',409)
   return card

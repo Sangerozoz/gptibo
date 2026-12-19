@@ -27,7 +27,8 @@ async function policies(env:Env, now:number) {
     if (s.failures>=s.max_failures) alerts.push('连续失败已触发暂停')
     return {id:s.id,name:s.name,prices:JSON.parse(s.prices) as Record<string,number>,limit:s.per_order,
       hour:s.hourly,day:s.daily,threshold:s.threshold,maxFailures:s.max_failures,failures:s.failures,
-      paused:!!s.paused,version:s.version,hourUsed:s.hourUsed,dayUsed:s.dayUsed,alerts}
+      paused:!!s.paused,version:s.version,hourUsed:s.hourUsed,dayUsed:s.dayUsed,
+      hourRemaining:Math.max(0,s.hourly-s.hourUsed),dayRemaining:Math.max(0,s.daily-s.dayUsed),alerts}
   })
 }
 

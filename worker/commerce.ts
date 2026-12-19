@@ -1,7 +1,7 @@
 import { singleTest, checkRetry } from './single-test.ts'
 import { quoteSettings, smsQuote } from './sms-quote.ts'
 import { activationReceipt, channels } from "./channels.ts"
-import { availableCard, smsCards } from './sms-cards.ts'
+import { availableCard, revokedCardSql, smsCards } from './sms-cards.ts'
 import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
 import { resendConfigured, resendStatus } from './resend-status.ts'
 import { blocked, creationGuard, creationArgs, creationFailure, demoCountryPrices, demoSettings, demoTransition, demoView, reserveDemoPayment, sweepDemo } from './sms-demo.ts'
@@ -191,9 +191,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       }
       if (localRisk && data.plan === 'codex-sms-once' && !partner && !supplierCheckoutEnabled(env) && typeof data.cdk === 'string') {
         await sweepDemo(env)
-        const active = await env.INTEREST_DB.prepare(`SELECT o.* FROM sms_cards c JOIN orders o
-          ON o.id=c.order_id AND o.sms_card_id=c.id
-          WHERE c.digest=? AND c.status='locked' AND c.state='enabled' AND (c.expires_at IS NULL OR c.expires_at>?)
+        const active = await env.INTEREST_DB.prepare(`SELECT o.* FROM sms_cards JOIN orders o
+          ON o.id=sms_cards.order_id AND o.sms_card_id=sms_cards.id
+          WHERE sms_cards.digest=? AND sms_cards.status='locked' AND sms_cards.state='enabled' AND (sms_cards.expires_at IS NULL OR sms_cards.expires_at>?)
+          AND NOT ${revokedCardSql}
           AND o.mode='demo' AND o.plan='codex-sms-once' AND o.status='session' AND o.payment_status='simulated'
           AND o.partner_id IS NULL AND o.owner_hash=? AND o.customer_email=? AND o.redemption_blocked=0 AND o.refund_hold=0`)
           .bind(await hash(data.cdk.trim().toUpperCase()),Date.now(),ownerHash,email).first<Order>()

@@ -27,7 +27,8 @@ type Card = {
 }
 type Cards = {cards:Card[]; total:number; page:number; pageSize:number}
 const settlementLabels = { active:'使用中', consumed:'已结算', pending:'待退回', confirmed:'已退回', rejected:'退回被拒', mismatch:'退回金额不符' }
-type Usage = { realId?:number; purchaseId:string|null; purchaseAmount:number|null; settlement:keyof typeof settlementLabels|null; closeUnknown:number; phoneBanned:number; revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
+const refundLabels = { pending:'待审核', approved:'已批准，待退款', refunded:'已退款', rejected:'已拒绝', cancelled:'申请已取消' }
+type Usage = { channelPhase?:string; refundStatus:keyof typeof refundLabels|null; refundedCents:number; refundHold:number; realId?:number; purchaseId:string|null; purchaseAmount:number|null; settlement:keyof typeof settlementLabels|null; closeUnknown:number; phoneBanned:number; revoked:boolean; orderId:string; country:SmsCountry; status:string; createdAt:number; issuedAt:number|null; phone:string|null; code:string|null; currentPhone:number|null }
 type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kind:'ban';cards:Card[]} | {kind:'codes';codes:string[]}
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
@@ -243,9 +244,14 @@ export function SmsCards({revision}:{revision:number}) {
           <div className="grid gap-3 max-h-[55vh] overflow-y-auto">
             {modal.usage.map((u,i)=><div key={i} className="admin-panel grid gap-2 p-4 text-sm">
               <div className="flex items-center justify-between gap-3"><strong>{countries[u.country]}</strong>
-                <span className="admin-subtle">{u.realId ? (u.status==='cancelled'?'已取号 · 已取消':u.status==='session'?'已取号 · 使用中':'已取号 · 已结束') : u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.phoneBanned ? '号码已封禁 · 卡密已退回' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
+                <span className="admin-subtle">{u.realId ? (u.channelPhase==='cancelled'?'已取号 · 已取消':u.channelPhase==='closing'||u.channelPhase==='verify'?'取消待确认':u.status==='session'?'已取号 · 使用中':'已取号 · 已结束') : u.revoked ? '已封禁 · 订单终止' : u.code ? '已核销' : u.phoneBanned ? '号码已封禁 · 卡密已退回' : u.status==='failed' ? '已退回' : !u.phone ? '待取号' : u.currentPhone ? '等待接码' : '已回收'}</span></div>
               <div>手机号　{u.phone || (u.realId?'历史号码暂不可用':'未取号')}</div>
               {u.realId ? <div>5SIM 订单号　{u.realId}</div> : <div>验证码　<strong>{u.code || '—'}</strong></div>}
+              {u.channelPhase==='cancelled' && <small className="admin-subtle">退号已确认 · 渠道退款到账情况未核实</small>}
+              {(u.refundStatus || u.refundHold || u.refundedCents>0) ? <small className="admin-subtle">
+                本地模拟售后 · {u.refundStatus ? refundLabels[u.refundStatus] : u.refundHold ? '处理中' : '有退款记录'}
+                {u.refundedCents>0 && ' · 累计模拟退款 ¥'+(u.refundedCents/100).toFixed(2)}
+              </small> : null}
               {u.settlement && <small className="text-muted-foreground break-all">
                 采购 ¥{u.purchaseAmount} · {u.closeUnknown && u.settlement==='active' ? '回收待确认' : settlementLabels[u.settlement]}<br />
                 采购编号 {u.purchaseId}
@@ -266,7 +272,7 @@ export function SmsCards({revision}:{revision:number}) {
               <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
-            {country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，每次单独确认，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
+            {country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，点击取号即提交，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
             <label className="grid gap-2 text-sm">身份验证器动态码
               <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required/>
             </label>

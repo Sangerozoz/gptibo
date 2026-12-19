@@ -12,7 +12,7 @@ const limits = { limit:'单笔上限', hour:'滚动 1 小时上限', day:'滚动
 const labels: Record<string,string> = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
 type Supplier = Record<keyof typeof limits, number> & {
   id:string; name:string; version:number; paused:boolean; failures:number; maxFailures:number
-  hourUsed:number; dayUsed:number; prices:Record<string,number>; alerts:string[]
+  hourUsed:number; dayUsed:number; hourRemaining:number; dayRemaining:number; prices:Record<string,number>; alerts:string[]
 }
 type State = { stopped:boolean; suppliers:Supplier[]; pending:{id:string;supplier:string;cost:number}[] }
 type Change = { title:string; body:Record<string,unknown> }
@@ -39,7 +39,9 @@ function Rules({s, locked, verify}:{ s:Supplier; locked:boolean; verify:(change:
   return <div className="admin-panel">
     <details>
       <summary className="cursor-pointer p-4 text-sm"><strong>{s.name}</strong> · {s.paused ? '已暂停' : '规则启用'} · 连续失败 {s.failures}/{s.maxFailures}
-        <span className="admin-subtle block mt-2">{direct ? '第三方代收 · 按订单金额审批' : <>近 1 小时 {money(s.hourUsed)} / {money(s.hour)}　近 24 小时 {money(s.dayUsed)} / {money(s.day)}</>}</span>
+        <span className="admin-subtle block mt-2">{direct ? '第三方代收 · 按订单金额审批' : <>本地预算占用（不代表渠道余额）
+          <span className="block mt-1">近 1 小时　{money(s.hourUsed)} / {money(s.hour)}　剩余 {money(s.hourRemaining)}</span>
+          <span className="block">近 24 小时　{money(s.dayUsed)} / {money(s.day)}　剩余 {money(s.dayRemaining)}</span></>}</span>
       </summary>
       <form className="direct-admin-form" onSubmit={save}>
         <fieldset disabled={locked} className="grid grid-cols-1 gap-4 sm:grid-cols-2">

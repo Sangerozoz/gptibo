@@ -2205,7 +2205,8 @@ test('Local risk: concurrent quota, replay, windows, independent supplier and st
   const i=paid.findIndex(r=>r.status===200)
   assert.equal((await s.pay(orders[i].id)).status,409)
   assert.equal(s.db.prepare("SELECT count(*) n FROM orders WHERE payment_status='unpaid'").get()!.n,1)
-  assert.equal((await s.state()).suppliers.find(p=>p.id==='fivesim').hourUsed,100)
+  const usage=(await s.state()).suppliers.find(p=>p.id==='fivesim')
+  assert.deepEqual([usage.hourUsed,usage.hourRemaining,usage.dayRemaining],[100,0,100])
   assert.equal((await s.pay((await s.charge()).id)).status,200)
   s.db.exec("UPDATE risk_spend SET ts=ts-3600001 WHERE supplier='fivesim'")
   assert.equal((await s.pay(orders[1-i].id)).status,200)
@@ -2386,6 +2387,23 @@ test('Local cards: encrypted batch, pagination, copy access and integrity',async
   assert.equal((await s.request(path,copy,s.admin)).status,409)
   delete s.env.SMS_CARD_KEY
   assert.equal((await generate(1,'')).status,503)
+})
+
+test('Historical revocation prevents stale card copies, state changes and redemption',async t=>{
+  const s=await cardStore()
+  t.after(()=>s.db.close())
+  const {id}=(await s.list())[0]
+  const old=await s.sms()
+  assert.equal((await s.redeem(old.id)).status,200)
+  assert.equal((await s.act(old.id,'expire-demo',1)).status,200)
+  s.db.prepare("UPDATE orders SET sms_card_state='banned' WHERE id=?").run(old.id)
+  const card=(await s.list())[0]
+  assert.equal(card.copyable,false)
+  assert.equal(card.revoked,true)
+  const path='/api/admin/sms-cards'
+  assert.equal((await s.request(path,{action:'copy',ids:[id]},s.admin)).status,409)
+  assert.equal((await s.request(path,{action:'state',state:'disabled',id},s.admin)).status,409)
+  assert.equal((await s.redeem((await s.sms()).id)).status,409)
 })
 
 test('Local cards: disabled, expired, re-enabled, locked and permanently banned',async()=>{
@@ -3156,6 +3174,9 @@ for (const lost of [true,false]) test('Single local trial: provider-confirmed ca
   assert.equal(used[0].copyable,true)
   assert.equal(used[0].orderId,id)
   const usage=await (await s.request('/api/admin/sms-cards',{action:'history',id:used[0].id},s.admin)).json()
+  assert.equal(usage.usage[0].channelPhase,'cancelled')
+  assert.equal(usage.usage[0].refundStatus,null)
+  assert.equal(usage.usage[0].refundedCents,0)
   assert.equal(usage.usage[0].realId,12345)
   assert.equal(usage.usage[0].phone,'+521234567890')
   assert.equal(usage.usage[0].status,'cancelled')
@@ -3181,6 +3202,8 @@ for (const lost of [true,false]) test('Single local trial: provider-confirmed ca
   assert.equal(purchases,2)
   const history=await (await s.request('/api/admin/sms-cards',{action:'history',id:used[0].id},s.admin)).json()
   assert.deepEqual(history.usage.map(u=>u.realId).sort(),[12345,12346])
+  assert.equal(history.usage.find(u=>u.realId===12345).channelPhase,'cancelled')
+  assert.equal(history.usage.find(u=>u.realId===12346).channelPhase,'active')
   const original=await s.request('/api/orders/'+id,undefined,cookie)
   assert.equal((await original.json()).order.trialPhase,'cancelled')
   assert.equal(cancels,1)
