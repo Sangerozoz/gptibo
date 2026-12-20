@@ -80,6 +80,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url); const path = url.pathname; const method = request.method
     const cards=cardOnly(env)
     const localRisk = env.ORDER_TESTING_ENABLED === 'true' && ['127.0.0.1','localhost'].includes(url.hostname)
+    const localSettings=localRisk || (cards && ['127.0.0.1','localhost'].includes(url.hostname))
     const smsDemoClosed = localRisk && env.SMS_DEMO_DISABLED === 'true'
     const auth = await authRoute(request, env, path)
     if (auth) return auth
@@ -93,13 +94,13 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       await requireAdmin(request, env)
       if (path === '/api/admin/local-activation' && ['localhost','127.0.0.1'].includes(url.hostname)) return await activationReceipt(request,env)
       if (path === "/api/admin/channels" && ["localhost","127.0.0.1"].includes(url.hostname)) return await channels(request,env)
-      if (path === '/api/admin/sms-quotes' && localRisk) return await quoteSettings(request,env)
+      if (path === '/api/admin/sms-quotes' && localSettings) return await quoteSettings(request,env)
       if (path === '/api/admin/sms-cards') {
         if (!localRisk && !cards) throw new ApiError('功能未开放。',404)
         return await smsCards(request,env)
       }
       if (path === '/api/admin/procurement-risk') {
-        if (!localRisk) throw new ApiError('功能未开放。',404)
+        if (!localSettings) throw new ApiError('功能未开放。',404)
         return await riskAdmin(request,env)
       }
       if (path.startsWith('/api/admin/xgift/')) return await xgiftAdmin(request, env, url)

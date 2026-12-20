@@ -20,7 +20,7 @@ const capacityArgs = (now:number,owner:string,email:string|null) => [dayStart(no
 const fields = ['minutes','phoneMinutes','swaps','cooldown','hourly','issueHourly','budget','cost','gbCents','mxCents','version'] as const
 const limits = [[1,60],[1,60],[0,5],[0,600],[1,100],[1,100],[0,100000],[1,1000],[1,10000000],[1,10000000],[0,Number.MAX_SAFE_INTEGER]]
 export async function demoSettings(request: Request, env: Env) {
-  if (env.ORDER_TESTING_ENABLED !== 'true') throw new ApiError('未启用本地模拟。',404)
+  if (env.ORDER_TESTING_ENABLED !== 'true' && !(env.SMS_CARD_ONLY==='true' && ['localhost','127.0.0.1'].includes(new URL(request.url).hostname))) throw new ApiError('未启用本地模拟。',404)
   const db = env.INTEREST_DB
   if (request.method === 'POST') {
     const data = await body(request)

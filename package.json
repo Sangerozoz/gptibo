@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "npm run emails:build && node --test tests/*.test.ts",
+    "preview:store": "node scripts/preview-original-store.mjs",
     "preview:worker": "npm run build && wrangler dev",
     "admin:setup": "node scripts/admin-setup.mjs",
     "emails:build": "tsc -p tsconfig.emails.json && tsx --tsconfig tsconfig.emails.json scripts/build-emails.tsx",

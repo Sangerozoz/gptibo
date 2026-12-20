@@ -184,3 +184,51 @@ test('disabled, expired and unavailable cards never reach supplier', async (t) =
   assert.ok((await action(id, 'acquire-phone')).error)
   assert.equal(upstream.mock.callCount(), 0)
 })
+
+test('preserve original channel, ready legacy card and configured price through checkout', async (t) => {
+  const { channels } = await import('../worker/channels.ts')
+  const { create, action, db, env } = await setup()
+  env.CHANNEL_MASTER_KEY = 'ab'.repeat(32)
+  const added = await channels(
+    new Request('https://test.invalid/api/admin/channels', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://test.invalid',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'add',
+        name: 'fixture',
+        base: 'https://5sim.net/v1',
+        key: 'fixture-key',
+      }),
+    }),
+    env,
+  )
+  assert.equal(added.status, 200)
+  db.exec(
+    "UPDATE catalog_plans SET price_cents=500 WHERE id='codex-sms-once'; INSERT INTO local_single_test(slot,card_id,channel_id,updated) SELECT 1,'card',id,0 FROM api_channels",
+  )
+  const existing = db.prepare('SELECT * FROM api_channels').get()
+  const upstream = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init: RequestInit) => {
+      assert.equal(
+        new Headers(init.headers).get('Authorization'),
+        'Bearer fixture-key',
+      )
+      return Response.json(url.includes('/buy/') ? order : received)
+    },
+  )
+  const { order: active } = await create()
+  assert.equal(active.price, 5)
+  assert.equal(
+    (await action(active.id, 'acquire-phone')).order.cardPhase,
+    'waiting',
+  )
+  db.exec('UPDATE orders SET card_checked=0')
+  assert.equal((await action(active.id, 'check')).order.cardPhase, 'used')
+  assert.equal(upstream.mock.callCount(), 2)
+  assert.deepEqual(db.prepare('SELECT * FROM api_channels').get(), existing)
+})

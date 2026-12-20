@@ -123,12 +123,12 @@ export async function smsCards(request: Request, env: Env) {
   const {id,state}=data
   if (data.action==='history') {
     if (typeof id!=='string') throw new ApiError('卡密编号无效。')
+    let liveUsage: unknown[]=[]
     if(env.SMS_CARD_ONLY==='true'){
       const rows=await db.prepare(`SELECT id AS orderId,demo_country AS country,status,created_at AS createdAt,
         sms_phone AS phone,card_supplier AS realId,card_phase AS channelPhase,card_cost AS cost
         FROM orders WHERE sms_card_id=? AND card_phase IS NOT NULL ORDER BY created_at DESC`).bind(id).all()
-      await audit('history',id,'查看卡密使用记录').run()
-      return json({usage:rows.results})
+      liveUsage=rows.results
     }
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
       o.refunded_cents AS refundedCents,o.refund_hold AS refundHold,
@@ -151,7 +151,7 @@ export async function smsCards(request: Request, env: Env) {
       entry.channelPhase=trial.phase
       entry.realId=trial.supplier_id
       entry.phone=trial.issued_phone
-      if(!entry.phone){
+      if(!entry.phone && env.SMS_CARD_ONLY!=='true'){
         try{
           const order=await fivesimCheck(await singleTestAuth(env,trial.channel_id),trial.supplier_id)
           if(order.country==='mexico' && order.product==='openai'){
@@ -162,7 +162,7 @@ export async function smsCards(request: Request, env: Env) {
       }
     }
     await audit('history',id,'查看卡密使用记录').run()
-    return json({usage:usage.results})
+    return json({usage:[...liveUsage,...usage.results]})
   }
   const ids=data.ids===undefined ? [id] : data.ids
   if (!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||

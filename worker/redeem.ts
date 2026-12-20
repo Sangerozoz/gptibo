@@ -7,6 +7,7 @@ import {
   fivesimConfigured,
   type FiveSimOrder,
 } from './fivesim/client.ts'
+import { singleTestAuth } from './channels.ts'
 import { revokedCardSql } from './sms-cards.ts'
 
 const plan = { country: 'mexico', operator: 'any', product: 'openai' }
@@ -34,7 +35,7 @@ export async function reserve(
     WHERE p.id='codex-sms-once' AND p.enabled=1 AND d.listed=1 AND c.digest=? AND c.country='MX'
     AND c.status='available' AND c.state='enabled' AND (c.expires_at IS NULL OR c.expires_at>?)
     AND NOT ${revokedCardSql.replace('sms_cards.id', 'c.id')}
-    AND NOT EXISTS(SELECT 1 FROM local_single_test WHERE card_id=c.id)
+    AND NOT EXISTS(SELECT 1 FROM local_single_test WHERE card_id=c.id AND phase NOT IN ('ready','cancelled'))
     ON CONFLICT(owner_hash,idempotency_key) DO NOTHING`,
     )
     .bind(id, owner, email, key, now, now, crypto.randomUUID(), digest, now)
@@ -94,16 +95,25 @@ async function buy(env: Env, o: Order) {
     maxPrice = Number(env.SMS_MAX_PRICE)
   if (
     !cardOnly(env) ||
-    !fivesimConfigured(env) ||
     !Number.isInteger(limit) ||
     limit < 1 ||
     !(maxPrice > 0 && maxPrice <= 1000000) ||
     !/^\d+(\.\d{1,4})?$/.test(String(maxPrice))
   )
     throw new ApiError('取号暂未开放，卡密尚未核销。', 409)
+  const channels = await env.INTEREST_DB.prepare(
+    "SELECT id FROM api_channels WHERE base='https://5sim.net/v1' LIMIT 2",
+  ).all<{ id: string }>()
+  if (channels.results.length > 1)
+    throw new ApiError('存在多个 5SIM 渠道，请先核对。', 409)
+  const channel = channels.results[0]?.id
+  const auth = channel ? await singleTestAuth(env, channel) : env
+  if (!fivesimConfigured(auth)) throw new ApiError('请先配置取号渠道。', 409)
   const locked = await env.INTEREST_DB.prepare(
-    `UPDATE orders SET card_phase='buying',card_attempt=?,${stamp}
+    `UPDATE orders SET card_phase='buying',card_channel=?,card_attempt=?,${stamp}
     WHERE id=? AND card_phase='ready' AND status='session' AND redemption_blocked=0 AND refund_hold=0
+    AND EXISTS(SELECT 1 FROM risk_switch WHERE id=1 AND stopped=0)
+    AND EXISTS(SELECT 1 FROM risk_suppliers WHERE id='fivesim' AND paused=0)
     AND created_at>? AND EXISTS(SELECT 1 FROM sms_cards WHERE order_id=orders.id AND state='enabled' AND status='locked' AND (expires_at IS NULL OR expires_at>?))
     AND EXISTS(SELECT 1 FROM catalog_plans p JOIN direct_products d ON p.product_id=d.id WHERE p.id=orders.plan AND p.enabled=1 AND d.listed=1)
     AND (SELECT count(*) FROM orders WHERE card_attempt>=?)<?
@@ -111,6 +121,7 @@ async function buy(env: Env, o: Order) {
     RETURNING *`,
   )
     .bind(
+      channel ?? null,
       now,
       now,
       o.id,
@@ -128,7 +139,7 @@ async function buy(env: Env, o: Order) {
     )
   let order: FiveSimOrder
   try {
-    order = await fivesimBuyActivation(env, { ...plan, maxPrice })
+    order = await fivesimBuyActivation(auth, { ...plan, maxPrice })
   } catch (e) {
     return transition(
       env,
@@ -173,7 +184,10 @@ export async function cardAction(env: Env, o: Order, action: unknown) {
     if (!claimed && cancel)
       throw new ApiError('正在查询号码，请稍后再取消。', 409)
     if (claimed) {
-      let result = await fivesimCheck(env, o.card_supplier)
+      const auth = o.card_channel
+        ? await singleTestAuth(env, o.card_channel)
+        : env
+      let result = await fivesimCheck(auth, o.card_supplier)
       if (
         cancel &&
         matches(result) &&
@@ -181,7 +195,7 @@ export async function cardAction(env: Env, o: Order, action: unknown) {
         !result.sms.length &&
         ['PENDING', 'RECEIVED'].includes(result.status)
       )
-        result = await fivesimCancel(env, o.card_supplier)
+        result = await fivesimCancel(auth, o.card_supplier)
       await collect(env, o, result)
     }
   }
