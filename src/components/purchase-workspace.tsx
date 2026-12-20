@@ -46,7 +46,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
       </div>
       <aside className="order-summary" aria-label="卡密兑换">
         <div className="summary-title"><h2>卡密兑换</h2><LockKeyhole size={18} /></div>
-        <div className="my-6">{trialClosed ? <ReturnedCardForm /> : <SmsCodeForm singleTest={singleTest||cardOnly} redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} />}</div>
+        <div className="my-6">{trialClosed ? <ReturnedCardForm /> : <SmsCodeForm hint={cardOnly?'确认兑换后自动取号，未收码可换号，收到验证码后核销。':undefined} singleTest={singleTest||cardOnly} redeem={onRedeem ?? (() => {})} disabled={!available || store.busy || !store.ready} label={!store.ready ? '正在读取商品' : !plan.enabled ? '暂停兑换' : !available ? '暂未开放兑换' : '立即兑换'} />}</div>
         <div className="summary-footnote"><CircleHelp size={15} /><p>第一次使用？<button onClick={singleTest||cardOnly?help:onGuide}>{singleTest||cardOnly?'查看兑换须知':'看看如何接码'}</button></p><ArrowDown size={14} /></div>
       </aside>
     </section>

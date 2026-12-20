@@ -125,9 +125,11 @@ export async function smsCards(request: Request, env: Env) {
     if (typeof id!=='string') throw new ApiError('卡密编号无效。')
     let liveUsage: unknown[]=[]
     if(env.SMS_CARD_ONLY==='true'){
-      const rows=await db.prepare(`SELECT id AS orderId,demo_country AS country,status,created_at AS createdAt,
-        sms_phone AS phone,card_supplier AS realId,card_phase AS channelPhase,card_cost AS cost
-        FROM orders WHERE sms_card_id=? AND card_phase IS NOT NULL ORDER BY created_at DESC`).bind(id).all()
+      const rows=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
+        CASE WHEN a.supplier=o.card_supplier THEN o.sms_phone END AS phone,a.supplier AS realId,
+        CASE WHEN a.outcome='returned' THEN 'returned' ELSE o.card_phase END AS channelPhase,a.cost,a.issued AS issuedAt
+        FROM orders o LEFT JOIN card_allocations a ON a.order_id=o.id
+        WHERE o.sms_card_id=? AND o.card_phase IS NOT NULL ORDER BY o.created_at DESC,a.issued DESC`).bind(id).all()
       liveUsage=rows.results
     }
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,

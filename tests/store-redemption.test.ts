@@ -232,3 +232,92 @@ test('preserve original channel, ready legacy card and configured price through 
   assert.equal(upstream.mock.callCount(), 2)
   assert.deepEqual(db.prepare('SELECT * FROM api_channels').get(), existing)
 })
+
+test('one confirmation buys once, swap checks then cancels then buys, code completes original order', async (t) => {
+  const { create, call, db, action } = await setup()
+  db.exec('UPDATE sms_demo_rules SET cooldown=0,swaps=1')
+  const next = { ...order, id: 124, phone: '+521234567891' }
+  const steps: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const op = url.split('/user/')[1].split('/')[0]
+    steps.push(op)
+    if (op === 'buy') return Response.json(steps.length === 1 ? order : next)
+    if (op === 'cancel') return Response.json({ ...order, status: 'CANCELED' })
+    return Response.json(
+      url.endsWith('/124')
+        ? { ...received, ...next, sms: received.sms }
+        : order,
+    )
+  })
+  const first = (await create({ takeNumber: true })).order
+  assert.equal(first.smsPhone, order.phone)
+  assert.equal((await create({ takeNumber: true })).order.id, first.id)
+  const swap = () =>
+    call('orders/' + first.id + '/card-actions', {
+      action: 'replace-phone',
+      version: first.version,
+    })
+  const results = await Promise.all([swap(), swap()])
+  const current = results.find((r) => r.order)?.order
+  assert.equal(current.smsPhone, next.phone)
+  assert.equal(current.swapsLeft, 0)
+  assert.equal(current.id, first.id)
+  assert.ok((await swap()).error)
+  assert.deepEqual(steps, ['buy', 'check', 'cancel', 'buy'])
+  db.exec('UPDATE orders SET card_checked=0')
+  const final = (await action(first.id, 'check')).order
+  assert.equal(final.cardCode, '765432')
+  assert.equal(final.status, 'success')
+  assert.deepEqual(
+    db
+      .prepare('SELECT outcome FROM card_allocations ORDER BY supplier')
+      .all()
+      .map((r) => r.outcome),
+    ['returned', 'used'],
+  )
+  assert.equal(db.prepare('SELECT status FROM sms_cards').get()?.status, 'used')
+})
+test('late SMS or unconfirmed cancellation never triggers a second purchase', async (t) => {
+  const { create, call, db } = await setup()
+  db.exec('UPDATE sms_demo_rules SET cooldown=0,swaps=2')
+  let sms = false
+  const requests = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(sms ? received : order),
+  )
+  const first = (await create({ takeNumber: true })).order
+  const swap = () =>
+    call('orders/' + first.id + '/card-actions', {
+      action: 'replace-phone',
+      version: first.version,
+    })
+  assert.ok((await swap()).error)
+  assert.equal(requests.mock.callCount(), 3)
+  sms = true
+  assert.equal((await swap()).order.cardPhase, 'used')
+  assert.equal(requests.mock.callCount(), 4)
+})
+test('zero price ceiling leaves original card available and daily cap protects old number', async (t) => {
+  const { create, call, db, env } = await setup()
+  env.SMS_MAX_PRICE = '0'
+  assert.ok((await create({ takeNumber: true })).error)
+  assert.equal(
+    db.prepare('SELECT status FROM sms_cards').get()?.status,
+    'available',
+  )
+  env.SMS_MAX_PRICE = '20'
+  env.SMS_DAILY_LIMIT = '1'
+  db.exec('UPDATE sms_demo_rules SET cooldown=0,swaps=2')
+  const requests = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(order),
+  )
+  const first = (await create({ takeNumber: true })).order
+  assert.ok(
+    (
+      await call('orders/' + first.id + '/card-actions', {
+        action: 'replace-phone',
+        version: first.version,
+      })
+    ).error,
+  )
+  assert.equal(requests.mock.callCount(), 1)
+})

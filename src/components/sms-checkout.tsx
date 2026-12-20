@@ -86,6 +86,7 @@ function NumberWindow({ paused, card, demo, action, onUpdated, pendingAction }: 
 export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders, busy, pendingAction, error }: CheckoutProps) {
   const [outcome, setOutcome] = useState('success')
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const remaining=useClock()
   const phase=order?.cardPhase, orderId=order?.id
   const tick=useRef(onAction)
   useEffect(()=>{tick.current=onAction},[onAction])
@@ -102,9 +103,11 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
     {order.smsPhone && <div className="sms-phone-panel"><div className="sms-phone-caption"><Phone size={14}/> {countryLabel('MX')}</div><strong>{order.smsPhone}</strong><CopyButton value={order.smsPhone} label="复制号码"/></div>}
     {error && <p role="alert" className="copy-error">{error}</p>}
     <div className="result-body">
-      {phase==='ready'&&<><h3>卡密验证通过</h3><p>请在 10 分钟内取号，超时自动退回卡密。</p><Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>获取真实号码</Button></>}
+      {phase==='ready'&&<><h3>卡密验证通过</h3><p>{order.issueError||'暂未取得号码，可重试或取消退回卡密。'}</p><Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>重新取号</Button></>}
       {phase==='buying'&&<p>正在取号，请稍候…</p>}
-      {phase==='waiting'&&<><h3>等待验证码</h3><p>收到短信后自动核销。可关闭窗口，稍后在订单里查看。</p><Button disabled={busy} onClick={()=>action('check')}>查询结果</Button></>}
+      {phase==='waiting'&&<><h3>等待验证码</h3><p>收到验证码后自动完成订单。</p><Button disabled={busy} onClick={()=>action('check')}>查询结果</Button>
+      <Button variant="outline" disabled={busy||!order.swapsLeft||!!remaining(order.swapAt??0)||!remaining(order.swapUntil??0)} onClick={()=>action('replace-phone')}>
+      {pendingAction==='replace-phone'?'正在换号…':!remaining(order.swapUntil??0)?'换号时间已过':!order.swapsLeft?'换号次数已用完':remaining(order.swapAt??0)?'换号 · '+remaining(order.swapAt??0)+' 秒':'换号 · 剩余 '+order.swapsLeft+' 次'}</Button></>}
       {phase==='review'&&<p>供应商结果待核查，请联系商家并提供订单号 {order.id}。</p>}
       {phase==='used'&&<><SuccessMark/><h3>卡密已核销</h3>{order.cardCode?<><div className="sms-code">{order.cardCode}</div><CopyButton value={order.cardCode} label="复制验证码"/></>:<p>已超过 24 小时保留期。</p>}</>}
       {phase==='returned'&&<><p>本次未收码，可用原卡密重新兑换。</p><Button onClick={()=>onOpenChange(false)}>关闭</Button></>}

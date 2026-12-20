@@ -47,7 +47,7 @@ type AdminOrder = Order & { settlement_status: 'pending' | 'paid' | null }
 const adminOrder = async (env: Env, o: AdminOrder) => ({ ...(await customerOrder(env, o)), platformStatus: await platformOrderStatus(env, o), settlementStatus: o.settlement_status })
 const plans = async (env: Env) => (await env.INTEREST_DB.prepare('SELECT * FROM catalog_plans ORDER BY rowid').all<Plan>()).results
 const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Promise<SupportContactsSettings>>(), syncError = false) => {
-  if(o.card_phase)return {...publicOrder(o),cardPhase:o.card_phase,cardCode:o.card_code??undefined,
+  if(o.card_phase)return {...publicOrder(o),cardPhase:o.card_phase,swapsLeft:o.demo_left,swapAt:o.demo_next,swapUntil:o.created_at+600000,cardCode:o.card_code??undefined,
     smsCountry:o.demo_country,smsCardStatus:o.card_phase==='used'?'used':o.card_phase==='returned'?'returned':'locked'}
   o = await expireRechargeOrder(env, o)
   const owner = o.partner_id ?? 'platform'
@@ -193,7 +193,15 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
       if(cards){
         if(data.plan!=='codex-sms-once'||data.partner||typeof data.cdk!=='string')throw new ApiError('当前仅开放接码卡密兑换。',409)
-        const order=await reserve(env,ownerHash,emailValue(data.email),data.key,data.cdk)
+        let order=await reserve(env,ownerHash,emailValue(data.email),data.key,data.cdk,data.takeNumber===true)
+        if(data.takeNumber===true && order.card_phase==='ready'){
+          try{order=await cardAction(env,order,'acquire-phone')}
+          catch(e){
+            if(!(e instanceof ApiError))throw e
+            order=await getOrder(env,order.id)
+            if(order.card_phase==='ready')return json({order:{...await customerOrder(env,order),issueError:e.message}})
+          }
+        }
         return json({order:await customerOrder(env,order)})
       }
       // A card redemption must never fall through to a regular paid checkout.
@@ -282,8 +290,9 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if(o.card_phase){
         if(!match[2]&&method==='GET')return json({order:await customerOrder(env,o)})
         if(match[2]!=='/card-actions'||method!=='POST')throw new ApiError('卡密订单不支持此操作。',409)
-        const {action}=await body(request)
-        if(!['acquire-phone','cancel-sms','check'].includes(String(action)))throw new ApiError('无效操作')
+        const {action,version}=await body(request)
+        if((action==='replace-phone'||(action==='cancel-sms'&&version!==undefined))&&version!==o.version)throw new ApiError('订单已更新，请刷新后操作。',409)
+        if(!['acquire-phone','replace-phone','cancel-sms','check'].includes(String(action)))throw new ApiError('无效操作')
         return json({order:await customerOrder(env,await cardAction(env,o,action))})
       }
       if(match[2]==='/card-actions'||(cards&&match[2]))throw new ApiError('当前仅开放接码卡密兑换。',409)

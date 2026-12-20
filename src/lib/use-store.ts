@@ -11,7 +11,7 @@ import type { AnnouncementSettings } from '../../shared/announcements'
 import { readStoreResources } from './store-reads'
 import type { DirectStore } from '../../shared/direct-store'
 
-export type ServerOrder = DemoOrder & { cardPhase?:string;cardCode?:string;trialPhase?:string; smsCardPaused?: boolean; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsCountry?: SmsCountry; smsClaimUntil?: number; smsDemo?: { limitRemaining: number; phoneExpiresAt: number | null; expiresAt: number; nextSwapAt: number; remaining: number; expired: boolean; serverNow: number }; supportsWarranty?: boolean; paymentSummary?: { amountCents: number; feeCents: number; feeBps: number; refundedFeeCents: number } | null; xgift?: { username: string; state: string; receipt: string | null; failureCode: string | null; message: string } | null; delivery?: DeliverySummary; purchaseNote?: string; manualFulfillment?: boolean; isTest?: boolean; version: number; mode: 'demo' | 'live'; paymentStatus: string; planName: string; partnerName?: string; settlementStatus?: 'pending' | 'paid' | null; partnerSource?: { id: string; slug: string; name: string; email: string; wechat: string; qq: string } | null; supportContacts?: SupportContacts; updatedAt: number; fulfillment?: { precheckRequired?: boolean; syncError?: boolean; financialHold?: boolean; paymentUrl: string | null; paymentQr?: string | null; paymentKind?: 'qr' | 'link' | null; expiresAt: number | null; paymentExpired?: boolean; rechargeStatus: string | null; failureCode?: string | null; errorCategory?: string | null; resultCode?: string | null; progressStage?: string | null; progressVersion?: number; progressUpdatedAt?: number | null; attemptNo?: number | null; retryKey: string | null; retryMode: 'session' | 'access_token' | null; canSubmit: boolean; message: string | null; accountEmailMasked: string | null; finishedAt: number | null } }
+export type ServerOrder = DemoOrder & { cardPhase?:string;swapsLeft?:number;swapAt?:number;swapUntil?:number;issueError?:string;cardCode?:string;trialPhase?:string; smsCardPaused?: boolean; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsCountry?: SmsCountry; smsClaimUntil?: number; smsDemo?: { limitRemaining: number; phoneExpiresAt: number | null; expiresAt: number; nextSwapAt: number; remaining: number; expired: boolean; serverNow: number }; supportsWarranty?: boolean; paymentSummary?: { amountCents: number; feeCents: number; feeBps: number; refundedFeeCents: number } | null; xgift?: { username: string; state: string; receipt: string | null; failureCode: string | null; message: string } | null; delivery?: DeliverySummary; purchaseNote?: string; manualFulfillment?: boolean; isTest?: boolean; version: number; mode: 'demo' | 'live'; paymentStatus: string; planName: string; partnerName?: string; settlementStatus?: 'pending' | 'paid' | null; partnerSource?: { id: string; slug: string; name: string; email: string; wechat: string; qq: string } | null; supportContacts?: SupportContacts; updatedAt: number; fulfillment?: { precheckRequired?: boolean; syncError?: boolean; financialHold?: boolean; paymentUrl: string | null; paymentQr?: string | null; paymentKind?: 'qr' | 'link' | null; expiresAt: number | null; paymentExpired?: boolean; rechargeStatus: string | null; failureCode?: string | null; errorCategory?: string | null; resultCode?: string | null; progressStage?: string | null; progressVersion?: number; progressUpdatedAt?: number | null; attemptNo?: number | null; retryKey: string | null; retryMode: 'session' | 'access_token' | null; canSubmit: boolean; message: string | null; accountEmailMasked: string | null; finishedAt: number | null } }
 const shopSlug = storefrontShopSlug(location.pathname)
 let clientReady: Promise<unknown> | undefined
 function initializeClient() {
@@ -89,7 +89,7 @@ export function useStore(page: string) {
     if (!checkoutEnabled) { setError('该服务暂未开放购买，请稍后再来。'); return }
     if (!retryCreate.current || retryCreate.current.plan !== plan || retryCreate.current.price !== price || retryCreate.current.email !== email || retryCreate.current.username !== username || retryCreate.current.smsCountry !== smsCountry || retryCreate.current.couponCode !== couponCode) retryCreate.current = { plan, price, email, username, couponCode, smsCountry, key: crypto.randomUUID() }
     const attempt = retryCreate.current
-    const result = await mutate(() => api('/api/orders', { cdk, smsCountry, couponCode, email, plan, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, expectedSupportsWarranty, expectedPrice: Math.round(price * 100), key: attempt.key, partner: shopSlug }))
+    const result = await mutate(() => api('/api/orders', { takeNumber:cdk&&catalog.some(p=>p.id===plan&&p.cardOnly)?true:undefined, cdk, smsCountry, couponCode, email, plan, username, preflightToken, paymentMethod, expectedFeeBps, turnstileToken, expectedSupportsWarranty, expectedPrice: Math.round(price * 100), key: attempt.key, partner: shopSlug }))
     if (result) retryCreate.current = undefined
     return result
   }
@@ -101,11 +101,11 @@ export function useStore(page: string) {
     if (!order) return
     return mutate(async () => {
       try {
-        if(order.cardPhase)return await api<{order:ServerOrder}>(`/api/orders/${id}/card-actions`,{action})
+        if(order.cardPhase)return await api<{order:ServerOrder}>(`/api/orders/${id}/card-actions`,{action,version:order.version})
         return await api<{order:ServerOrder}>(`/api/orders/${id}/demo-actions`, { action, version: order.version, ...(cdk && action === 'pay' && order.plan === 'codex-sms-once' ? { cdk } : {}) })
       } catch (error) {
         // Read back a lost response instead of repeating a charge or cancellation.
-        if (order.plan !== 'codex-sms-once' || !['acquire-phone','replace-demo','cancel-sms','receive-demo'].includes(action)
+        if (order.plan !== 'codex-sms-once' || !['acquire-phone','replace-phone','replace-demo','cancel-sms','receive-demo'].includes(action)
           || (error instanceof RequestError && error.status < 500 && ![408,409].includes(error.status))) throw error
         const current = await api<{order:ServerOrder}>(`/api/orders/${id}`).catch(()=>undefined)
         if (current?.order.id===id && current.order.version>order.version) return current
