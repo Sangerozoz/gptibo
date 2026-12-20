@@ -117,10 +117,10 @@ export function PurchaseFlow({ couponAvailable = false, shopSlug, notice, onClos
   const reconnect = !sms && order?.mode === 'live' && order.fulfillment?.canSubmit
   const step = emailMode ? 0 : order?.status === 'pending' || order?.status === 'cancelled' ? 1 : order?.status === 'session' || (manual || xgift) && order?.status === 'processing' || reconnect || (!sms && order?.status === 'failed' && order.mode === 'demo') ? sms && order.smsPhone ? 3 : 2 : 3
   const completed = !emailMode && order?.status === 'success' && !paused
-  const steps = [xgift ? '填写账号' : '下单邮箱', checkout.testingEnabled ? 'CDK 兑换' : '确认付款', xgift ? '充值处理' : automaticDelivery ? '自动发货' : emailProductInfo ? '邮件发货' : sms ? '获取号码' : manual ? '人工开通' : '连接账号', xgift ? '查看结果' : automaticDelivery ? '领取商品' : emailProductInfo ? '查收邮件' : sms ? '接收结果' : '开通结果']
+  const steps = [xgift ? '填写账号' : '下单邮箱', sms || checkout.testingEnabled ? 'CDK 兑换' : '确认付款', xgift ? '充值处理' : automaticDelivery ? '自动发货' : emailProductInfo ? '邮件发货' : sms ? '获取号码' : manual ? '人工开通' : '连接账号', xgift ? '查看结果' : automaticDelivery ? '领取商品' : emailProductInfo ? '查收邮件' : sms ? '接收结果' : '开通结果']
   const archived = !emailMode && order?.mode !== 'live' && !checkout.testingEnabled
   const result = !emailMode && (archived || !reconnect && ['processing', 'success', 'failed', 'cancelled'].includes(order?.status ?? '') || (sms && step === 2))
-  const title = emailMode ? xgift ? '为哪个账号开通？' : '填写下单邮箱' : archived ? '订单已归档' : paused ? orderLabel(order!) : result ? orderLabel(order!) : step === 1 ? checkout.testingEnabled ? 'CDK 兑换' : '确认本次付款' : step === 2 ? sms ? orderLabel(order!) : xgift ? '等待充值' : automaticDelivery ? '等待自动发货' : emailProductInfo ? '等待邮件发货' : manual ? '等待人工开通' : '连接你的账号' : order?.smsDemo ? '等待验证码' : '查询接码结果'
+  const title = emailMode ? xgift ? '为哪个账号开通？' : '填写下单邮箱' : archived ? '订单已归档' : paused ? orderLabel(order!) : result ? orderLabel(order!) : step === 1 ? sms || checkout.testingEnabled ? 'CDK 兑换' : '确认本次付款' : step === 2 ? sms ? orderLabel(order!) : xgift ? '等待充值' : automaticDelivery ? '等待自动发货' : emailProductInfo ? '等待邮件发货' : manual ? '等待人工开通' : '连接你的账号' : order?.smsDemo ? '等待验证码' : '查询接码结果'
   const stage = emailMode ? 'email' : `${order?.id}-${order?.status}-${Boolean(order?.smsPhone)}-${Boolean(paused)}`
   const close = (value: boolean) => { if (busy || salesBusy) return; if (!value && showingSales) closeSales(); else onOpenChange(value) }
   return <OrderSupportGuideContext.Provider value={showSupportGuide}><Dialog open={open} disablePointerDismissal onOpenChange={close} onOpenChangeComplete={value => { if (!value) { setSalesOpen(false); setSalesOrder(null); setSalesHeight(null); setDismissedSupportReason(null); onCloseComplete?.() } }}>
@@ -145,7 +145,7 @@ export function PurchaseFlow({ couponAvailable = false, shopSlug, notice, onClos
             <OrderSupportButton key={order?.id} contacts={order?.supportContacts} name={order?.partnerName ?? '硅基生物'} disabled={busy || salesBusy || !order} guided={open && !showingSales && Boolean(supportReason) && supportReason !== dismissedSupportReason} onGuideDismiss={() => setDismissedSupportReason(supportReason)} />
             <div className="flow-footer-actions">
               <div ref={setRefreshTarget} className="flow-refresh-slot" />
-              {order && <AfterSales testingEnabled={checkout.testingEnabled} order={order} onOpen={openSales} disabled={busy || salesBusy} expanded={showingSales} />}
+              {order && !order.cardPhase && <AfterSales testingEnabled={checkout.testingEnabled} order={order} onOpen={openSales} disabled={busy || salesBusy} expanded={showingSales} />}
             </div>
           </>}
         </footer>

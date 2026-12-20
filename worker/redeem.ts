@@ -1,0 +1,208 @@
+import { ApiError, hash, type Env } from './platform.ts'
+import { getOrder, type Order } from './order-state.ts'
+import {
+  fivesimBuyActivation,
+  fivesimCancel,
+  fivesimCheck,
+  fivesimConfigured,
+  type FiveSimOrder,
+} from './fivesim/client.ts'
+import { revokedCardSql } from './sms-cards.ts'
+
+const plan = { country: 'mexico', operator: 'any', product: 'openai' }
+const stamp =
+  'updated_at=?,version=version+1,last_event_id=lower(hex(randomblob(16)))'
+export const cardOnly = (env: Env) =>
+  env.SMS_CARD_ONLY === 'true' && env.ORDER_TESTING_ENABLED !== 'true'
+export async function reserve(
+  env: Env,
+  owner: string,
+  email: string,
+  key: string,
+  input: unknown,
+) {
+  const db = env.INTEREST_DB,
+    now = Date.now(),
+    digest = await hash(String(input).trim().toUpperCase())
+  const id = 'YMX-' + crypto.randomUUID().replaceAll('-', '').toUpperCase()
+  await db
+    .prepare(
+      `INSERT INTO orders(id,owner_hash,customer_email,idempotency_key,plan,plan_name,price_cents,mode,status,
+    created_at,updated_at,last_event_id,sms_card_id,demo_country,card_phase)
+    SELECT ?,?,?,?,p.id,p.name,p.price_cents,'live','session',?,?,?,c.id,c.country,'ready'
+    FROM catalog_plans p JOIN direct_products d ON d.id=p.product_id CROSS JOIN sms_cards c
+    WHERE p.id='codex-sms-once' AND p.enabled=1 AND d.listed=1 AND c.digest=? AND c.country='MX'
+    AND c.status='available' AND c.state='enabled' AND (c.expires_at IS NULL OR c.expires_at>?)
+    AND NOT ${revokedCardSql.replace('sms_cards.id', 'c.id')}
+    AND NOT EXISTS(SELECT 1 FROM local_single_test WHERE card_id=c.id)
+    ON CONFLICT(owner_hash,idempotency_key) DO NOTHING`,
+    )
+    .bind(id, owner, email, key, now, now, crypto.randomUUID(), digest, now)
+    .run()
+  const active = await db
+    .prepare(
+      `SELECT o.* FROM orders o JOIN sms_cards c ON c.order_id=o.id
+    WHERE c.digest=? AND o.customer_email=? AND o.owner_hash=? AND o.card_phase IS NOT NULL`,
+    )
+    .bind(digest, email, owner)
+    .first<Order>()
+  if (!active)
+    throw new ApiError('卡密不可用，请核对邮箱或通过订单找回后查看。', 409)
+  return active
+}
+async function transition(
+  env: Env,
+  o: Order,
+  phase: 'returned' | 'review' | 'used',
+  code: string | null = null,
+) {
+  await env.INTEREST_DB.prepare(
+    `UPDATE orders SET card_phase=?,card_code=?,status=?,sms_phone=CASE WHEN ?='returned' THEN NULL ELSE sms_phone END,${stamp}
+    WHERE id=? AND card_phase=? AND status='session'`,
+  )
+    .bind(
+      phase,
+      code,
+      phase === 'used'
+        ? 'success'
+        : phase === 'returned'
+          ? 'failed'
+          : 'session',
+      phase,
+      Date.now(),
+      o.id,
+      o.card_phase!,
+    )
+    .run()
+}
+const matches = (order: FiveSimOrder) =>
+  order.country === plan.country && order.product === plan.product
+async function collect(env: Env, o: Order, order: FiveSimOrder) {
+  if (!matches(order) || order.phone !== o.sms_phone)
+    return transition(env, o, 'review')
+  const code = order.sms.find((s) => s.code.trim())?.code.trim()
+  if (code) return transition(env, o, 'used', code)
+  if (order.sms.length) return transition(env, o, 'review')
+  if (['CANCELED', 'TIMEOUT'].includes(order.status))
+    return transition(env, o, 'returned')
+  if (!['PENDING', 'RECEIVED'].includes(order.status))
+    return transition(env, o, 'review')
+}
+async function buy(env: Env, o: Order) {
+  const now = Date.now(),
+    limit = Number(env.SMS_DAILY_LIMIT),
+    maxPrice = Number(env.SMS_MAX_PRICE)
+  if (
+    !cardOnly(env) ||
+    !fivesimConfigured(env) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    !(maxPrice > 0 && maxPrice <= 1000000) ||
+    !/^\d+(\.\d{1,4})?$/.test(String(maxPrice))
+  )
+    throw new ApiError('取号暂未开放，卡密尚未核销。', 409)
+  const locked = await env.INTEREST_DB.prepare(
+    `UPDATE orders SET card_phase='buying',card_attempt=?,${stamp}
+    WHERE id=? AND card_phase='ready' AND status='session' AND redemption_blocked=0 AND refund_hold=0
+    AND created_at>? AND EXISTS(SELECT 1 FROM sms_cards WHERE order_id=orders.id AND state='enabled' AND status='locked' AND (expires_at IS NULL OR expires_at>?))
+    AND EXISTS(SELECT 1 FROM catalog_plans p JOIN direct_products d ON p.product_id=d.id WHERE p.id=orders.plan AND p.enabled=1 AND d.listed=1)
+    AND (SELECT count(*) FROM orders WHERE card_attempt>=?)<?
+    AND NOT EXISTS(SELECT 1 FROM orders prev WHERE prev.sms_card_id=orders.sms_card_id AND prev.card_attempt>?)
+    RETURNING *`,
+  )
+    .bind(
+      now,
+      now,
+      o.id,
+      now - 600000,
+      now,
+      Math.floor((now + 28800000) / 86400000) * 86400000 - 28800000,
+      limit,
+      now - 30000,
+    )
+    .first<Order>()
+  if (!locked)
+    throw new ApiError(
+      '暂时无法取号，请检查卡密有效期、每日额度或稍后刷新。',
+      409,
+    )
+  let order: FiveSimOrder
+  try {
+    order = await fivesimBuyActivation(env, { ...plan, maxPrice })
+  } catch (e) {
+    return transition(
+      env,
+      locked,
+      e instanceof ApiError && e.status === 409 ? 'returned' : 'review',
+    )
+  }
+  const valid = matches(order) && order.price <= maxPrice
+  const waiting = await env.INTEREST_DB.prepare(
+    `UPDATE orders SET card_supplier=?,card_cost=?,card_phase=?,sms_phone=?,card_checked=?,${stamp}
+    WHERE id=? AND card_phase='buying' RETURNING *`,
+  )
+    .bind(
+      order.id,
+      order.price,
+      valid ? 'waiting' : 'review',
+      valid ? order.phone : null,
+      Date.now(),
+      Date.now(),
+      o.id,
+    )
+    .first<Order>()
+  if (valid && waiting) await collect(env, waiting, order)
+}
+export async function cardAction(env: Env, o: Order, action: unknown) {
+  if (!cardOnly(env) || !o.card_phase || o.redemption_blocked || o.refund_hold)
+    throw new ApiError('该订单不可操作。', 409)
+  const now = Date.now()
+  if (o.card_phase === 'ready') {
+    if (action === 'cancel-sms' || now - o.created_at >= 600000)
+      await transition(env, o, 'returned')
+    else if (action === 'acquire-phone') await buy(env, o)
+  } else if (o.card_phase === 'buying' && now - o.updated_at > 120000)
+    await transition(env, o, 'review')
+  else if (o.card_phase === 'waiting' && o.card_supplier) {
+    const cancel = action === 'cancel-sms'
+    const claimed = await env.INTEREST_DB.prepare(
+      "UPDATE orders SET card_checked=? WHERE id=? AND card_phase='waiting' AND card_checked<=? RETURNING id",
+    )
+      .bind(now, o.id, now - (cancel ? 1000 : 5000))
+      .first()
+    if (!claimed && cancel)
+      throw new ApiError('正在查询号码，请稍后再取消。', 409)
+    if (claimed) {
+      let result = await fivesimCheck(env, o.card_supplier)
+      if (
+        cancel &&
+        matches(result) &&
+        result.phone === o.sms_phone &&
+        !result.sms.length &&
+        ['PENDING', 'RECEIVED'].includes(result.status)
+      )
+        result = await fivesimCancel(env, o.card_supplier)
+      await collect(env, o, result)
+    }
+  }
+  return getOrder(env, o.id)
+}
+export async function reconcileCards(env: Env) {
+  const now = Date.now()
+  const rows = await env.INTEREST_DB.prepare(
+    `SELECT * FROM orders WHERE
+    (card_phase='waiting' AND card_checked<?) OR (card_phase='ready' AND created_at<=?) OR (card_phase='buying' AND updated_at<?)
+    ORDER BY coalesce(card_checked,updated_at) LIMIT 15`,
+  )
+    .bind(now - 15000, now - 600000, now - 120000)
+    .all<Order>()
+  for (const row of rows.results)
+    await cardAction(env, row, 'check').catch(() =>
+      console.error('接码订单待重查', row.id),
+    )
+  await env.INTEREST_DB.prepare(
+    "UPDATE orders SET card_code=NULL,sms_phone=NULL WHERE card_phase='used' AND card_code IS NOT NULL AND updated_at<?",
+  )
+    .bind(now - 86400000)
+    .run()
+}

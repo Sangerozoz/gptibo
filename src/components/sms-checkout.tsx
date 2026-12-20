@@ -86,10 +86,30 @@ function NumberWindow({ paused, card, demo, action, onUpdated, pendingAction }: 
 export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders, busy, pendingAction, error }: CheckoutProps) {
   const [outcome, setOutcome] = useState('success')
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const phase=order?.cardPhase, orderId=order?.id
+  const tick=useRef(onAction)
+  useEffect(()=>{tick.current=onAction},[onAction])
+  useEffect(()=>{
+    if(!orderId||!phase||!['waiting','ready','buying'].includes(phase))return
+    const timer=setInterval(()=>tick.current(orderId,'check'),phase==='waiting'?6000:15000)
+    return ()=>clearInterval(timer)
+  },[phase,orderId])
   if (!order) return null
   if (order.trialPhase && (order.status==='session'||['cancelled','ended'].includes(order.trialPhase))) return <SingleTest key={order.id} order={order} onUpdated={onUpdated} />
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
+  if(phase)return <div className="sms-checkout">
+    {order.smsPhone && <div className="sms-phone-panel"><div className="sms-phone-caption"><Phone size={14}/> {countryLabel('MX')}</div><strong>{order.smsPhone}</strong><CopyButton value={order.smsPhone} label="复制号码"/></div>}
+    {error && <p role="alert" className="copy-error">{error}</p>}
+    <div className="result-body">
+      {phase==='ready'&&<><h3>卡密验证通过</h3><p>请在 10 分钟内取号，超时自动退回卡密。</p><Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>获取真实号码</Button></>}
+      {phase==='buying'&&<p>正在取号，请稍候…</p>}
+      {phase==='waiting'&&<><h3>等待验证码</h3><p>收到短信后自动核销。可关闭窗口，稍后在订单里查看。</p><Button disabled={busy} onClick={()=>action('check')}>查询结果</Button></>}
+      {phase==='review'&&<p>供应商结果待核查，请联系商家并提供订单号 {order.id}。</p>}
+      {phase==='used'&&<><SuccessMark/><h3>卡密已核销</h3>{order.cardCode?<><div className="sms-code">{order.cardCode}</div><CopyButton value={order.cardCode} label="复制验证码"/></>:<p>已超过 24 小时保留期。</p>}</>}
+      {phase==='returned'&&<><p>本次未收码，可用原卡密重新兑换。</p><Button onClick={()=>onOpenChange(false)}>关闭</Button></>}
+      {['ready','waiting'].includes(phase)&&<Button variant="outline" disabled={busy} onClick={()=>action('cancel-sms')}>取消订单</Button>}
+    </div></div>
   const paused = order.smsCardStatus === 'disabled'
   const card = order.smsCardStatus === 'locked' || paused
   if (order.smsCardStatus === 'banned') return <div className="order-service-paused">卡密已永久封禁，接码订单已终止。</div>

@@ -19,7 +19,7 @@ export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, 
   const [outcome, setOutcome] = useState<'success' | 'failed'>('success')
   if (order?.mode === 'live' && (order.manualFulfillment || isXGiftPlan(order.plan))) return <ManualCheckout key={order.id} order={order} open={open} onUpdated={onUpdated} onOrderUpdated={onOrderUpdated} onOrders={onOrders} onOpenChange={onOpenChange} onAction={onAction} refreshTarget={refreshTarget} refreshDisabled={refreshDisabled} />
   if (order?.mode === 'live' && order.fulfillment) return <LiveCheckout key={order.id} order={order} open={open} onUpdated={onUpdated} onOrderUpdated={onOrderUpdated} onOrders={onOrders} error={error} refreshTarget={refreshTarget} refreshDisabled={refreshDisabled} />
-  if (order && (order.mode !== 'demo' || !testingEnabled)) return <OrderRecord order={order} open={open} onOpenChange={onOpenChange} onAction={onAction} onOrders={onOrders} error={error} />
+  if (order && !order.cardPhase && (order.mode !== 'demo' || !testingEnabled)) return <OrderRecord order={order} open={open} onOpenChange={onOpenChange} onAction={onAction} onOrders={onOrders} error={error} />
   if (order?.plan === 'codex-sms-once') return <SmsCheckout key={order.id} order={order} open={open} onOpenChange={onOpenChange} onAction={onAction} onOrders={onOrders} busy={busy} pendingAction={pendingAction} error={error} onUpdated={onUpdated} />
   if (!order) return null
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>

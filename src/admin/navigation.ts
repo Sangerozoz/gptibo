@@ -1,14 +1,14 @@
 export type AdminNavigationItem = { id: string; label: string }
 export type AdminNavigationGroup = { id: string; label: string; items: AdminNavigationItem[] }
 
-const groups = (localCards: boolean): AdminNavigationGroup[] => [
+const groups = (localCards: boolean,cardOnly=false): AdminNavigationGroup[] => [
   { id: 'overview', label: '概览', items: [{ id: 'overview', label: '运营概览' }] },
   { id: 'store', label: '店铺与商品', items: [
     { id: 'store-settings', label: '店铺设置' },
     { id: 'contacts', label: '联系方式' },
     { id: 'categories', label: '分类管理' },
     { id: 'products', label: '商品管理' },
-    ...(localCards ? [{ id: 'sms-cards', label: '接码卡密' }] : []),
+    ...(localCards || cardOnly ? [{ id: 'sms-cards', label: '接码卡密' }] : []),
     { id: 'interest', label: '上线提醒' },
   ] },
   { id: 'orders', label: '订单与客户', items: [
@@ -32,6 +32,6 @@ const groups = (localCards: boolean): AdminNavigationGroup[] => [
   ] },
 ]
 
-export function getAdminNavigation(partnerModeEnabled: boolean, localCards = false): AdminNavigationGroup[] {
-  return groups(localCards).filter(group => partnerModeEnabled || group.id !== 'partners')
+export function getAdminNavigation(partnerModeEnabled: boolean, localCards = false, cardOnly=false): AdminNavigationGroup[] {
+  return groups(localCards,cardOnly).filter(group => partnerModeEnabled || group.id !== 'partners')
 }

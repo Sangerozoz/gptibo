@@ -1,3 +1,4 @@
+import { reserve, cardAction, cardOnly } from './redeem.ts'
 import { singleTest, checkRetry } from './single-test.ts'
 import { quoteSettings, smsQuote } from './sms-quote.ts'
 import { activationReceipt, channels } from "./channels.ts"
@@ -46,6 +47,8 @@ type AdminOrder = Order & { settlement_status: 'pending' | 'paid' | null }
 const adminOrder = async (env: Env, o: AdminOrder) => ({ ...(await customerOrder(env, o)), platformStatus: await platformOrderStatus(env, o), settlementStatus: o.settlement_status })
 const plans = async (env: Env) => (await env.INTEREST_DB.prepare('SELECT * FROM catalog_plans ORDER BY rowid').all<Plan>()).results
 const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Promise<SupportContactsSettings>>(), syncError = false) => {
+  if(o.card_phase)return {...publicOrder(o),cardPhase:o.card_phase,cardCode:o.card_code??undefined,
+    smsCountry:o.demo_country,smsCardStatus:o.card_phase==='used'?'used':o.card_phase==='returned'?'returned':'locked'}
   o = await expireRechargeOrder(env, o)
   const owner = o.partner_id ?? 'platform'
   const settings = contacts.get(owner) ?? supportContactsSettings(env, owner)
@@ -75,6 +78,7 @@ function requiredNote(data: Record<string, unknown>) {
 export async function commerce(request: Request, env: Env): Promise<Response> {
   try {
     const url = new URL(request.url); const path = url.pathname; const method = request.method
+    const cards=cardOnly(env)
     const localRisk = env.ORDER_TESTING_ENABLED === 'true' && ['127.0.0.1','localhost'].includes(url.hostname)
     const smsDemoClosed = localRisk && env.SMS_DEMO_DISABLED === 'true'
     const auth = await authRoute(request, env, path)
@@ -91,7 +95,7 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (path === "/api/admin/channels" && ["localhost","127.0.0.1"].includes(url.hostname)) return await channels(request,env)
       if (path === '/api/admin/sms-quotes' && localRisk) return await quoteSettings(request,env)
       if (path === '/api/admin/sms-cards') {
-        if (!localRisk) throw new ApiError('功能未开放。',404)
+        if (!localRisk && !cards) throw new ApiError('功能未开放。',404)
         return await smsCards(request,env)
       }
       if (path === '/api/admin/procurement-risk') {
@@ -134,6 +138,11 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       ])
       // Storefront prices are configured retail prices, independent of supplier latency.
       const trialClosed = smsDemoClosed && Boolean(await env.INTEREST_DB.prepare("SELECT 1 FROM local_single_test WHERE phase='ended'").first())
+      if(cards){
+        const offers=(catalog.plans as Plan[]).map(p=>({...p,cardOnly:p.id==='codex-sms-once',enabled:!partner&&p.enabled&&p.id==='codex-sms-once'?1:0}))
+        return json({...catalog,...(partner?{}:await publicDirectStore(env)),supportContacts:support.contacts,plans:offers,
+          mode:'live',checkoutEnabled:!partner,testingEnabled:false,partnerModeEnabled:false})
+      }
       const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
         ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
         ...(smsDemoClosed && plan.id==='codex-sms-once'?{singleTest:true,trialClosed}:{}),
@@ -181,6 +190,11 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const rateKey = 'orders:' + await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
       if (!(await env.INTEREST_LIMITER.limit({ key: rateKey })).success) throw new ApiError('创建订单较频繁，请稍后再试。', 429)
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
+      if(cards){
+        if(data.plan!=='codex-sms-once'||data.partner||typeof data.cdk!=='string')throw new ApiError('当前仅开放接码卡密兑换。',409)
+        const order=await reserve(env,ownerHash,emailValue(data.email),data.key,data.cdk)
+        return json({order:await customerOrder(env,order)})
+      }
       // A card redemption must never fall through to a regular paid checkout.
       if (data.cdk !== undefined && (!localRisk || data.plan !== 'codex-sms-once' || supplierCheckoutEnabled(env)))
         throw new ApiError('当前暂未开放卡密兑换，未创建订单。', 409)
@@ -261,9 +275,17 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)
     }
-    const match = path.match(/^\/api\/orders\/([A-Z0-9-]+)(\/demo-actions|\/refunds|\/payment|\/fulfillment)?$/)
+    const match = path.match(/^\/api\/orders\/([A-Z0-9-]+)(\/demo-actions|\/card-actions|\/refunds|\/payment|\/fulfillment)?$/)
     if (match) {
       let o = await getOrder(env, match[1], ownerHash, recoveredEmail)
+      if(o.card_phase){
+        if(!match[2]&&method==='GET')return json({order:await customerOrder(env,o)})
+        if(match[2]!=='/card-actions'||method!=='POST')throw new ApiError('卡密订单不支持此操作。',409)
+        const {action}=await body(request)
+        if(!['acquire-phone','cancel-sms','check'].includes(String(action)))throw new ApiError('无效操作')
+        return json({order:await customerOrder(env,await cardAction(env,o,action))})
+      }
+      if(match[2]==='/card-actions'||(cards&&match[2]))throw new ApiError('当前仅开放接码卡密兑换。',409)
       if (match[2] === '/payment') {
         if (o.mode === 'live' && !o.is_test && await findRechargeOrder(env, o.id)) throw new ApiError('请使用订单付款入口和刷新进度。', 409)
         return await paymentAction(request, env, o)

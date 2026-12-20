@@ -2,6 +2,7 @@ import { telegramWebhook, retryTelegramInvitations } from './telegram.ts'
 import { reconcileXGift } from './xgift/service.ts'
 import { reconcileDeliverySupplier } from './delivery_supplier/service.ts'
 import type { Env } from './platform.ts'
+import { cardOnly, reconcileCards } from './redeem.ts'
 import { commerce } from './commerce.ts'
 import { paymentNotification, reconcilePayments } from './payments/service.ts'
 import { reconcileRecharge, rechargeWebhook } from './recharge/service.ts'
@@ -24,6 +25,7 @@ async function hash(value: string) {
 
 export default {
   async scheduled(event: { scheduledTime?: number }, env: Env) {
+    if(cardOnly(env))return reconcileCards(env)
     // Telegram's durable queue is independent of supplier reconciliation failures.
     await retryTelegramInvitations(env).catch(() => { console.error('Telegram invitation queue temporarily unavailable') })
     // Reminders run every minute; preserve the existing five-minute reconciliation cadence.

@@ -15,7 +15,7 @@ const randomPrefix=()=>Array.from(random(4),v=>alphabet[v%32]).join('')
 
 async function cardKey(env:Env) {
   const secret=env.SMS_CARD_KEY
-  if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) throw new ApiError('本地卡密加密密钥未配置。',503)
+  if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) throw new ApiError('卡密加密密钥未配置。',503)
   const raw=Uint8Array.from(secret.match(/../g)!,part=>parseInt(part,16))
   return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
 }
@@ -95,6 +95,7 @@ export async function smsCards(request: Request, env: Env) {
   }
   if (data.action==='generate') {
     const {country,count,days}=data
+    if(env.SMS_CARD_ONLY==='true'&&(country!=='MX'||data.trial))throw new ApiError('当前仅可生成墨西哥正式卡密。')
     if (!isSmsCountry(country)) throw new ApiError('请选择支持的接码国家。')
     if (typeof count!=='number'||!Number.isInteger(count)||count<1||count>100 ||
         typeof days!=='number'||!Number.isInteger(days)||days<1||days>3650)
@@ -122,6 +123,13 @@ export async function smsCards(request: Request, env: Env) {
   const {id,state}=data
   if (data.action==='history') {
     if (typeof id!=='string') throw new ApiError('卡密编号无效。')
+    if(env.SMS_CARD_ONLY==='true'){
+      const rows=await db.prepare(`SELECT id AS orderId,demo_country AS country,status,created_at AS createdAt,
+        sms_phone AS phone,card_supplier AS realId,card_phase AS channelPhase,card_cost AS cost
+        FROM orders WHERE sms_card_id=? AND card_phase IS NOT NULL ORDER BY created_at DESC`).bind(id).all()
+      await audit('history',id,'查看卡密使用记录').run()
+      return json({usage:rows.results})
+    }
     const usage=await db.prepare(`SELECT o.id AS orderId,o.demo_country AS country,o.status,o.created_at AS createdAt,
       o.refunded_cents AS refundedCents,o.refund_hold AS refundHold,
       (SELECT r.status FROM refund_cases r WHERE r.order_id=o.id ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1) AS refundStatus,
@@ -177,7 +185,7 @@ export async function smsCards(request: Request, env: Env) {
         const code=new TextDecoder().decode(decrypted)
         if (await hash(code)!==row.digest) throw new Error()
         return code
-      } catch { throw new ApiError('卡密解密失败，请检查本地密钥。',409) }
+      } catch { throw new ApiError('卡密解密失败，请检查卡密密钥。',409) }
     }))
     const recorded=await db.prepare(`INSERT INTO admin_audit(id,action,target_id,note,created_at)
       SELECT ?,'sms-card-copy',?,?,? WHERE (SELECT COUNT(*) FROM sms_cards WHERE ${eligible})=? RETURNING id`)
@@ -186,10 +194,12 @@ export async function smsCards(request: Request, env: Env) {
     return json(data.ids===undefined ? {code:codes[0]} : {codes})
   }
   if (data.action==='state' && (state==='enabled'||state==='disabled'||state==='banned')) {
+    if(env.SMS_CARD_ONLY==='true' && await db.prepare("SELECT 1 FROM sms_cards WHERE id IN (SELECT value FROM json_each(?)) AND status='locked'").bind(selected).first())
+      throw new ApiError('进行中卡密请先完成或退号。',409)
     const auditId=crypto.randomUUID()
     await db.batch([
       db.prepare(`UPDATE sms_cards SET state=? WHERE id IN (SELECT value FROM json_each(?))
-        AND (SELECT COUNT(*) FROM sms_cards WHERE ${eligible} AND state!=?)=?`)
+        AND (SELECT COUNT(*) FROM sms_cards WHERE ${eligible} AND state!=? ${env.SMS_CARD_ONLY==='true'?"AND status='available'":''})=?`)
         .bind(state,selected,selected,Date.now(),state,ids.length),
       db.prepare("INSERT INTO admin_audit(id,action,target_id,note,created_at) SELECT ?,'sms-card-state',?,?,? WHERE changes()=?")
         .bind(auditId,ids[0],JSON.stringify({state,ids}),now,ids.length)

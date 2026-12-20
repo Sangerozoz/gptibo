@@ -20,11 +20,12 @@ export const ORDER_PLANS = [...PLANS, { id: 'pro', productId: 'chatgpt', name: '
 export type PlanId = typeof ORDER_PLANS[number]['id']
 export type OrderStatus = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type DemoOrder = { id: string; plan: PlanId; price: number; createdAt: number; status: OrderStatus; startedAt?: number; outcome?: 'success' | 'failed'; smsPhone?: string; customerEmail?: string | null; refundedCents?: number; platformStatus?: PlatformOrderStatus | null; refundHold?: boolean; redemptionBlocked?: boolean }
-export type OrderAction = 'cancel-sms' | 'expire-demo' | 'receive-demo' | 'replace-demo' | 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
+export type OrderAction = 'check' | 'cancel-sms' | 'expire-demo' | 'receive-demo' | 'replace-demo' | 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
 export const ORDER_LABELS: Record<OrderStatus, string> = { pending: '待付款', session: '待提交凭据', processing: '充值中', success: '已完成', failed: '需重新提交', cancelled: '已关闭' }
-export function orderLabel(order: DemoOrder & { trialPhase?: string; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
+export function orderLabel(order: DemoOrder & { cardPhase?:string; trialPhase?: string; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
   const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))
   if (refundLabel) return refundLabel
+  if (order.cardPhase) return ({ready:'待取号',buying:'正在取号',waiting:'等待验证码',used:'卡密已核销',returned:'卡密已退回',review:'待人工核查'} as Record<string,string>)[order.cardPhase] ?? '处理中'
   if (order.smsCardStatus === 'banned') return '卡密已封禁'
   if (order.trialPhase==='cancelled') return '订单已取消'
   if (order.trialPhase==='ended') return '订单已结束'
