@@ -10,7 +10,9 @@ import {
 import { singleTestAuth } from './channels.ts'
 import { revokedCardSql } from './sms-cards.ts'
 
-const plan = { country: 'mexico', operator: 'any', product: 'openai' }
+// Supplier routing. A named operator is pinned deliberately: `any` lets 5SIM pick
+// the cheapest operator, which is not always the one that receives SMS.
+const plan = { country: 'mexico', operator: 'virtual66', product: 'openai' }
 const stamp =
   'updated_at=?,version=version+1,last_event_id=lower(hex(randomblob(16)))'
 export const cardOnly = (env: Env) =>
@@ -217,7 +219,12 @@ async function buy(env: Env, o: Order, replacing = false) {
   }
   let order: FiveSimOrder
   try {
-    order = await fivesimBuyActivation(auth, { ...plan, maxPrice })
+    // 5SIM accepts maxPrice only with operator `any`; a named operator is bought at
+    // its listed price, so the ceiling is verified after the purchase instead.
+    order = await fivesimBuyActivation(
+      auth,
+      plan.operator === 'any' ? { ...plan, maxPrice } : plan,
+    )
   } catch (e) {
     return transition(
       env,
