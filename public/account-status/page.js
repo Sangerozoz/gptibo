@@ -45,4 +45,5 @@ document.querySelector('#clear').addEventListener('click', () => {
   raw.focus()
 })
 window.addEventListener('pagehide', clear)
-window.addEventListener('pageshow', clear)
+window.addEventListener('pageshow', event => { if (event.persisted) clear() })
+resetResult()
