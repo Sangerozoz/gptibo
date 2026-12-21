@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { ShieldCheck } from 'lucide-react'
 import form from './subscription-form.html?raw'
 import './subscription-lookup.css'
 
@@ -32,9 +31,6 @@ export function SubscriptionLookup({ english, dark }: { english: boolean; dark: 
     <div className="subscription-grid">
       <iframe ref={frame} title={title} srcDoc={form.replace('lang="zh-CN"', english ? 'lang="en"' : 'lang="zh-CN"')} />
       <aside>
-        <h2><ShieldCheck size={20} />{english ? 'On this device only' : '仅在本机解析'}</h2>
-        <p>{english ? 'The form clears your input after each check. It never uploads or stores it.' : '查询后自动清空原文，不上传、不保存。'}</p>
-        <p>{english ? 'You can remove all tokens. Only user.email, account.planType and expires are read.' : '可先移除所有令牌。只读取 user.email、account.planType 和 expires。'}</p>
         <p>{english ? 'Results reflect the snapshot. Session expiry is not your subscription renewal date.' : '结果仅反映生成 Session 时的记录，无法确认实时订阅状态。会话到期时间与会员到期时间不同。'}</p>
       </aside>
     </div>
