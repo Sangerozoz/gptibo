@@ -349,3 +349,51 @@ export async function singleTestAuth(env: Env, channelId: string) {
     ).open(row.ciphertext),
   }
 }
+
+// Same priority as redeem.ts: a single encrypted channel, then the legacy secret.
+async function fiveChannel(env: Env) {
+  const { results } = await env.INTEREST_DB.prepare(
+    'SELECT id,ciphertext FROM api_channels WHERE base=? LIMIT 2',
+  ).bind(five).all<Pick<Channel, 'id' | 'ciphertext'>>()
+  if (results.length > 1) throw new ApiError('存在多个 5SIM 渠道，请先核对。', 409)
+  return results[0]
+}
+
+export async function fiveConfigured(env: Env) {
+  try {
+    return Boolean(await fiveChannel(env) || env.FIVESIM_API_TOKEN?.trim())
+  } catch {
+    // Keep the rest of the overview usable if channel storage is unavailable.
+    return null
+  }
+}
+
+export async function fiveAdmin(request: Request, env: Env) {
+  const db = env.INTEREST_DB
+  const row = await fiveChannel(env)
+  if (request.method === 'GET') {
+    const auth = row ? await singleTestAuth(env, row.id) : env
+    if (!auth.FIVESIM_API_TOKEN?.trim()) return json({ configured: false, connected: false })
+    const { balance } = await fivesimProfile(auth)
+    return json({ configured: true, connected: true, balance })
+  }
+  const { action, key } = await body(request, 8192)
+  if ((action !== 'check' && action !== 'save') || typeof key !== 'string' || !/^[!-~]{1,4096}$/.test(key))
+    throw new ApiError('请填写有效的 5SIM API 密钥。')
+  const { balance } = await fivesimProfile({ ...env, FIVESIM_API_TOKEN: key })
+  if (action === 'save') {
+    const id = row?.id ?? crypto.randomUUID()
+    const sealed = await (await vault(env, id, five)).seal(key)
+    // Check active orders and the previously read version in the same write.
+    const idle = "NOT EXISTS (SELECT 1 FROM orders WHERE card_phase IN ('buying','waiting','review'))"
+    const saved = row
+      ? await db.prepare(`UPDATE api_channels SET ciphertext=? WHERE id=? AND base=? AND ciphertext=?
+          AND (SELECT COUNT(*) FROM api_channels WHERE base=?)=1 AND ${idle} RETURNING id`)
+          .bind(sealed, id, five, row.ciphertext, five).first()
+      : await db.prepare(`INSERT OR IGNORE INTO api_channels(id,name,base,ciphertext)
+          SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM api_channels WHERE base=?) AND ${idle} RETURNING id`)
+          .bind(id, '5SIM 主账号', five, sealed, five).first()
+    if (!saved) throw new ApiError('未保存，请检查进行中或待核对的接码订单及渠道配置，刷新后重试。', 409)
+  }
+  return json({ connected: true, balance, saved: action === 'save' })
+}
