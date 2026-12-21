@@ -4,11 +4,6 @@
 .direct-admin-form label,.direct-row-editor label { display:grid; gap:7px; color:var(--foreground); font-size:12px; }
 .direct-admin-form input,.direct-row-editor input { min-width:0; }
 .direct-field-title { font-size:12px; font-weight:500; }
-.direct-image-input { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-.direct-image-input>img,.direct-image-placeholder { width:110px; height:80px; object-fit:contain; border:1px solid var(--border); border-radius:10px; background:var(--secondary); }
-.direct-image-placeholder { display:grid; place-items:center; color:var(--muted-foreground); font-size:10px; }
-.direct-upload-button { position:relative; display:inline-flex!important; align-items:center; justify-content:center; cursor:pointer; border:1px solid var(--border); border-radius:8px; padding:9px 13px; }
-.direct-upload-button input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .direct-admin-list { display:grid; }
 .direct-admin-row { padding:18px 22px; border-bottom:1px solid var(--border); }
 .direct-row-heading { display:flex; align-items:center; gap:12px; min-height:38px; }
@@ -18,6 +13,17 @@
 .direct-category-heading .direct-move { flex:none; }
 .direct-category-row { background:var(--card); }
 .direct-category-row[data-dragging] { position:relative; z-index:2; box-shadow:0 14px 32px #0003; }
+.direct-product-row { background:var(--card); }
+.direct-product-row[data-dragging] { position:relative; z-index:2; box-shadow:0 14px 32px #0003; }
+.direct-product-row .direct-drag-handle { width:28px; height:32px; }
+.direct-product-heading { display:grid; grid-template-columns:28px 17px minmax(0,1fr) 64px minmax(80px,112px) auto; grid-template-areas:"handle icon name status category actions"; }
+.direct-product-heading>.direct-drag-handle { grid-area:handle; }
+.direct-product-icon { grid-area:icon; }
+.direct-product-name { grid-area:name; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.direct-product-status { grid-area:status; justify-self:start; }
+.direct-product-status.unavailable { color:var(--warning); background:var(--warning-bg); }
+.direct-product-heading>.direct-product-category { grid-area:category; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted-foreground); font-size:11px; }
+.direct-product-heading>.direct-move { grid-area:actions; margin-left:0; justify-self:end; }
 .direct-row-heading>span { color:var(--muted-foreground); font-size:11px; }
 .direct-drag-handle { display:inline-flex; flex:none; align-items:center; justify-content:center; width:16px; height:24px; padding:0; border:0; background:none; color:var(--muted-foreground); cursor:grab; user-select:none; touch-action:none; }
 .direct-drag-handle:active { cursor:grabbing; }
@@ -54,14 +60,11 @@
 .direct-plan-availability { display:flex; align-items:center; gap:7px; white-space:nowrap; }
 .direct-plan-availability input { width:16px; height:16px; accent-color:var(--primary); }
 .direct-plan-actions { display:flex; align-items:center; gap:6px; }
-.direct-plan-actions [aria-label] { width:32px; height:32px; }
 .direct-plan-actions + .admin-error { min-width:150px; margin:8px 0 0; }
-.direct-product-plan-audit { padding-top:16px; border-top:1px solid var(--border); }
-.direct-product-plan-audit h3 { margin:0 0 12px; font-size:14px; }
-.direct-product-plan-audit .admin-audit-list { padding:0; }
 .direct-product-empty { margin:0; padding:16px; color:var(--muted-foreground); font-size:12px; }
 @media(max-width:700px) { .direct-admin-fields { grid-template-columns:1fr; } .direct-row-heading { flex-wrap:wrap; } .direct-move { width:100%; margin-left:0; } }
 @media(max-width:700px) { .direct-category-heading { flex-wrap:nowrap; } .direct-category-heading .direct-move { width:auto; margin-left:auto; } }
+@media(max-width:700px) { .direct-product-heading { grid-template-columns:28px 17px minmax(0,1fr) auto; grid-template-areas:"handle icon name actions" ". . status category"; row-gap:6px; } .direct-product-heading>.direct-move { width:auto; } }
 @media(max-width:760px) { .admin-shell .direct-category-heading .direct-move [data-slot=button] { width:32px; height:32px; min-height:32px; } }
 .sms-demo-settings { border-top:1px solid var(--border); font-size:13px; }
 .sms-demo-settings .direct-admin-form { padding:18px; gap:14px; }

@@ -19,6 +19,7 @@
 .admin-topbar>div,.admin-topbar a { display:flex; align-items:center; gap:15px; }
 .admin-topbar a { gap:5px; text-decoration:none; color:var(--foreground); }
 .admin-main { max-width:1400px; padding:38px 36px 20px; margin:auto; }
+.admin-dev-notice { margin-bottom:22px; padding:11px 14px; border:1px solid var(--border); border-radius:8px; background:var(--secondary); color:var(--foreground); font-size:12px; }
 .admin-page-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; }
 .admin-page-heading span { font-size:9px; letter-spacing:2px; color:var(--muted-foreground); }
 .admin-page-heading h1 { font-size:29px; font-weight:550; letter-spacing:-1px; margin:6px 0 8px; outline:none; }
@@ -30,12 +31,11 @@
 .admin-metrics>div+div { border-left:1px solid var(--border); }
 .admin-metrics span { color:var(--muted-foreground); font-size:12px; }
 .admin-metrics strong { font-size:32px; font-weight:550; font-variant-numeric:tabular-nums; letter-spacing:-1px; }
-.admin-summary { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; padding:15px 24px 25px; }
+.admin-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; padding:15px 24px 25px; }
 .admin-summary>div { display:grid; gap:8px; }
 .admin-summary span { font-size:11px; color:var(--muted-foreground); }
 .admin-summary strong { font-size:20px; font-weight:500; }
 .admin-summary small { font-size:11px; margin-left:6px; color:var(--muted-foreground); }
-.admin-summary>p { grid-column:1/-1; font-size:11px; color:var(--muted-foreground); }
 .admin-panel { border:1px solid var(--border); border-radius:14px; background:var(--card); overflow:hidden; margin-bottom:24px; }
 .admin-panel-title { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:66px; padding:14px 22px; border-bottom:1px solid var(--border); }
 .admin-panel-title h2 { font-size:15px; font-weight:550; }
@@ -172,7 +172,7 @@
   .admin-metrics { grid-template-columns:1fr 1fr; gap:24px 0; padding-block:20px; }
   .admin-metrics>div:nth-child(3) { border-left:0; }
   .admin-metrics strong { font-size:28px; }
-  .admin-summary { padding-inline:4px; gap:14px; }
+  .admin-summary { grid-template-columns:repeat(2,minmax(0,1fr)); padding-inline:4px; gap:14px; }
   .admin-summary strong { font-size:17px; }
   .admin-panel-title { padding:14px; flex-wrap:wrap; }
   .admin-filters { padding:14px; }

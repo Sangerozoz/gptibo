@@ -9,7 +9,6 @@ const groups = (localCards: boolean,cardOnly=false): AdminNavigationGroup[] => [
     { id: 'categories', label: '分类管理' },
     { id: 'products', label: '商品管理' },
     ...(localCards || cardOnly ? [{ id: 'sms-cards', label: '接码卡密' }] : []),
-    { id: 'interest', label: '上线提醒' },
   ] },
   { id: 'orders', label: '订单与客户', items: [
     { id: 'orders', label: '订单管理' },

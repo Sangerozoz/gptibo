@@ -1,10 +1,10 @@
 import { AdminSelect } from './AdminSelect'
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, GripVertical, ImagePlus, Package, Save } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, GripVertical, Package, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -12,6 +12,7 @@ import { api, errorMessage } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
 import { prepareProductImage } from '@/lib/prepare-product-image'
 import { Feedback } from '@/components/workspace-loading'
+import { ImageUploadField } from '@/components/image-upload-field'
 import { ProductPlans } from './ProductPlans'
 import type { DirectCategory, DirectProduct, DirectSite } from '../../shared/direct-store'
 import { SmsDemoSettings } from './SmsDemoSettings'
@@ -27,19 +28,14 @@ async function upload(file: File) {
   return api<{ id: string; url: string }>('/api/admin/direct-store/media', { image })
 }
 
-function ImageInput({ url, onUpload, onRemove, busy }: { url: string | null; onUpload: (file: File) => Promise<void>; onRemove: () => void; busy: boolean }) {
+function ImageInput({ name, url, onUpload, onRemove, busy }: { name: string; url: string | null; onUpload: (file: File) => Promise<void>; onRemove: () => void; busy: boolean }) {
   const [error, setError] = useState('')
-  async function changed(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  async function changed(file: File) {
     setError('')
     try { await onUpload(file) } catch (cause) { setError(cause instanceof Error ? cause.message : '图片上传失败，请重试。') }
   }
-  return <div className="direct-image-input">
-    {url ? <img src={url} alt="当前图片" /> : <span className="direct-image-placeholder"><ImagePlus size={20} />未设置图片</span>}
-    <label className="direct-upload-button">{busy ? '上传中…' : '上传 PNG / JPG'}<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={event => void changed(event)} /></label>
-    {url && <Button type="button" variant="ghost" disabled={busy} onClick={onRemove}>移除图片</Button>}
+  return <div>
+    <ImageUploadField name={name} url={url} busy={busy} onUpload={file => void changed(file)} onRemove={onRemove} />
     {error && <p className="admin-error" role="alert">{error}</p>}
   </div>
 }
@@ -63,9 +59,8 @@ function SiteForm({ initial, onUpdated }: { initial: Site; onUpdated: () => void
     finally { setBusy(false) }
   }
   return <form className="direct-admin-form" onSubmit={event => void save(event)}>
-    <p className="admin-subtle">中文站显示中文名称，英文站显示英文名称。英文留空时显示中文名称。</p>
     <div className="direct-admin-fields"><label>中文店名<Input value={nameZh} onChange={event => setNameZh(event.target.value)} maxLength={32} required disabled={busy} /></label><label>英文店名<Input value={nameEn} onChange={event => setNameEn(event.target.value)} maxLength={32} disabled={busy} /></label></div>
-    <label className="direct-field-title">店铺 Logo</label><ImageInput url={logoUrl} onUpload={addLogo} onRemove={() => { setLogoMediaId(null); setLogoUrl(null) }} busy={busy} />
+    <label className="direct-field-title">店铺 Logo</label><ImageInput name="店铺 Logo" url={logoUrl} onUpload={addLogo} onRemove={() => { setLogoMediaId(null); setLogoUrl(null) }} busy={busy} />
     <p className="admin-subtle">名称和 Logo 保存后会同步到前台。发件邮箱地址仍由服务器配置。</p>
     <Feedback error={error} />{notice && <p className="admin-success" role="status">{notice}</p>}
     <Button type="submit" disabled={busy || !nameZh.trim()}><Save size={15} />{busy ? '保存中…' : '保存店铺设置'}</Button>
@@ -107,14 +102,6 @@ function move(ids: readonly string[], index: number, delta: number) {
   const next = [...ids], target = index + delta
   if (target < 0 || target >= next.length) return next
   ;[next[index], next[target]] = [next[target], next[index]]
-  return next
-}
-
-function reposition(ids: readonly string[], from: string, to: string) {
-  const next = [...ids], oldIndex = next.indexOf(from), newIndex = next.indexOf(to)
-  if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return next
-  next.splice(oldIndex, 1)
-  next.splice(newIndex, 0, from)
   return next
 }
 
@@ -167,7 +154,6 @@ function CategoryList({ initial, onUpdated }: { initial: { categories: Category[
     catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   return <>
-    <p className="admin-panel-footnote">关闭“显示分类”后，前台分类筛选会隐藏；其中已上架商品仍显示在“全部商品”。可拖动排序柄或使用上下按钮调整位置，修改完成后统一保存。</p>
     <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={finishDrag}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <div className="direct-admin-list">{ids.map((id, index) => <SortableCategoryRow key={id} id={id} index={index} total={ids.length} draft={draftFor(id)} busy={busy} onEdit={edit} onMove={(position, delta) => setOrderedIds(move(ids, position, delta))} />)}</div>
@@ -217,7 +203,7 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
             options={[{ value: 'large', label: '大卡片' }, { value: 'compact', label: '小卡片' }]} /></label>
         </div>
         <div className="direct-admin-fields"><label className="direct-checkbox"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} disabled={busy} />前台上架</label></div>
-        <label className="direct-field-title">商品图片</label><ImageInput url={imageUrl} onUpload={addImage} onRemove={() => { setImageMediaId(null); setImageUrl(null) }} busy={busy} />
+        <label className="direct-field-title">商品图片</label><ImageInput name="商品" url={imageUrl} onUpload={addImage} onRemove={() => { setImageMediaId(null); setImageUrl(null) }} busy={busy} />
         <p className="admin-subtle">不上传图片时继续显示原有商品插画。</p>
         <Feedback error={error} />
         <DialogFooter><Button type="button" variant="outline" onClick={onClose} disabled={busy}>取消</Button><Button type="submit" disabled={busy || !nameZh.trim()}>{busy ? '保存中…' : '保存商品'}</Button></DialogFooter>
@@ -226,41 +212,55 @@ function ProductEditor({ product, categories, onUpdated, onClose }: { product: P
   </Dialog>
 }
 
+function SortableProductRow({ item, categoryName, expanded, editing, busy, revision, partnerModeEnabled, categories, onExpand, onEdit, onUpdated, onCloseEditor }: { item: Product; categoryName: string; expanded: boolean; editing: boolean; busy: boolean; revision: number; partnerModeEnabled: boolean; categories: Category[]; onExpand: () => void; onEdit: () => void; onUpdated: () => void; onCloseEditor: () => void }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: busy })
+  return <div ref={setNodeRef} className="direct-admin-row direct-product-row" data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <div className="direct-row-heading direct-product-heading">
+      <button type="button" ref={setActivatorNodeRef} className="direct-drag-handle" title={`拖动排序 ${item.nameZh}`} aria-label={`拖动排序 ${item.nameZh}`} disabled={busy} {...attributes} {...listeners}><GripVertical size={16} /></button>
+      <Package className="direct-product-icon" size={17} /><strong className="direct-product-name" title={item.nameZh}>{item.nameZh}</strong>
+      <span className={`admin-pill direct-product-status ${item.listed ? 'available' : 'unavailable'}`}>{item.listed ? '已上架' : '已下架'}</span>
+      <span className="direct-product-category" title={categoryName}>{categoryName}</span>
+      <div className="direct-move">
+        <Button variant="outline" size="icon" aria-label={`${expanded ? '收起' : '展开'} ${item.nameZh} 套餐与售价`} aria-expanded={expanded} onClick={onExpand}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
+        <Button variant="outline" onClick={onEdit}>编辑</Button>
+      </div>
+    </div>
+    {expanded && <div className="direct-product-details">
+      <SmsDemoSettings enabled={item.id === 'codex-sms'} revision={revision}>
+        {countryPricing => <ProductPlans countryPricing={countryPricing} productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}
+      </SmsDemoSettings>
+    </div>}
+    {editing && <ProductEditor key={item.version} product={item} categories={categories} onUpdated={onUpdated} onClose={onCloseEditor} />}
+  </div>
+}
+
 function ProductList({ initial, categories, revision, onUpdated, partnerModeEnabled }: { initial: { products: Product[]; orderVersion: number }; categories: Category[]; revision: number; onUpdated: () => void; partnerModeEnabled: boolean }) {
   const [ids, setIds] = useState(initial.products.map(item => item.id))
   const [expanded, setExpanded] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
   const dirty = ids.some((id, index) => initial.products[index]?.id !== id)
+  function finishDrag({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const from = ids.indexOf(String(active.id)), to = ids.indexOf(String(over.id))
+    if (from >= 0 && to >= 0) setIds(arrayMove(ids, from, to))
+  }
   async function saveOrder() {
     setBusy(true); setError('')
     try { await api('/api/admin/direct-store/products/order', { ids, version: initial.orderVersion }); onUpdated() }
     catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   return <>
-    <p className="admin-panel-footnote">展开商品可管理套餐与规则。下架不影响已有订单。</p>
-    <div className="direct-admin-list">{ids.map((id, index) => {
-      const item = initial.products.find(product => product.id === id)!
-      return <div className="direct-admin-row" key={id} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); setIds(reposition(ids, event.dataTransfer.getData('text/plain'), id)) }}>
-        <div className="direct-row-heading">
-          <span className="direct-drag-handle" draggable={!busy} title={`拖动排序 ${item.nameZh}`} onDragStart={event => event.dataTransfer.setData('text/plain', id)}><GripVertical size={16} /></span>
-          <Package size={17} /><strong>{item.nameZh}</strong>
-          <span>{item.listed ? '已上架' : '已下架'} · {item.cardSize === 'compact' ? '小卡片' : '大卡片'} · {categories.find(category => category.id === item.categoryId)?.nameZh ?? item.categoryId}</span>
-          <div className="direct-move">
-            <Button variant="outline" size="icon" aria-label={`上移 ${item.nameZh}`} disabled={busy || index === 0} onClick={() => setIds(move(ids, index, -1))}><ArrowUp size={14} /></Button>
-            <Button variant="outline" size="icon" aria-label={`下移 ${item.nameZh}`} disabled={busy || index === ids.length - 1} onClick={() => setIds(move(ids, index, 1))}><ArrowDown size={14} /></Button>
-            <Button variant="outline" size="icon" aria-label={`${expanded === id ? '收起' : '展开'} ${item.nameZh} 套餐与售价${id === 'codex-sms' ? '及接码规则' : ''}`} aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? null : id)}>{expanded === id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
-            <Button variant="outline" onClick={() => setEditing(id)}>编辑</Button>
-          </div>
-        </div>
-        {expanded === id && <div className="direct-product-details">
-          <SmsDemoSettings enabled={id === 'codex-sms'} revision={revision}>
-            {countryPricing => <ProductPlans countryPricing={countryPricing} productId={item.id} productName={item.nameZh} listed={item.listed} revision={revision} onUpdated={onUpdated} partnerModeEnabled={partnerModeEnabled} />}
-          </SmsDemoSettings></div>}
-        {editing === id && <ProductEditor key={item.version} product={item} categories={categories} onUpdated={onUpdated} onClose={() => setEditing(null)} />}
-      </div>
-    })}</div>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={finishDrag}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <div className="direct-admin-list">{ids.map(id => {
+          const item = initial.products.find(product => product.id === id)!
+          return <SortableProductRow key={id} item={item} categoryName={categories.find(category => category.id === item.categoryId)?.nameZh ?? item.categoryId} expanded={expanded === id} editing={editing === id} busy={busy} revision={revision} partnerModeEnabled={partnerModeEnabled} categories={categories} onExpand={() => setExpanded(expanded === id ? null : id)} onEdit={() => setEditing(id)} onUpdated={onUpdated} onCloseEditor={() => setEditing(null)} />
+        })}</div>
+      </SortableContext>
+    </DndContext>
     <div className="direct-list-actions"><Button onClick={() => void saveOrder()} disabled={busy || !dirty}>保存商品排序</Button>{error && <p className="admin-error" role="alert">{error}</p>}</div>
   </>
 }
