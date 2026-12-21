@@ -12,6 +12,7 @@ dist
 dist-ssr
 .wrangler
 .dev.vars
+.dev.*.vars
 .admin-auth/
 .xgift-private/
 __pycache__/
