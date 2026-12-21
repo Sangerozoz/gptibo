@@ -1,0 +1,21 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { readSnapshot } from '../public/account-status/read.js'
+
+test('only returns snapshot fields, without credentials', () => {
+  const input = JSON.stringify({user:{email:'alex@example.com'},account:{planType:'plus'},expires:'2026-01-01T00:00:00Z',sessionToken:'private',accessToken:'secret'})
+  const result = readSnapshot(input, 0)
+  assert.deepEqual(result, {email:'alex@example.com',plan:'plus',expiry:result.expiry})
+  assert.match(result.expiry, /未到期/)
+  assert.match(readSnapshot(input, Date.UTC(2026,0,1)).expiry, /已过期/)
+})
+test('does not infer free or expiry from missing fields', () => {
+  assert.equal(readSnapshot('{"user":{"email":"alex@example.com"}}').plan, '未提供')
+  for (const raw of ['null','bad','{}','{"accessToken":"private"}','{"expires":"0"}','{"account":{"planType":"<script>"}}']) assert.equal(readSnapshot(raw), null)
+})
+test('standalone page blocks connections and has no storage or network calls', () => {
+  const read = (name: string) => readFileSync('public/account-status/'+name,'utf8')
+  assert.match(read('index.html'), /connect-src 'none'.*form-action 'none'/)
+  assert.doesNotMatch(read('page.js')+read('read.js'), /fetch|XMLHttpRequest|sendBeacon|Storage|indexedDB|cookie|console\.|innerHTML/)
+})

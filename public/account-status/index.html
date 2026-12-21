@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatGPT 账号状态查询</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f9;color:#191e26;font:15px/1.65 system-ui,sans-serif}
+main{width:min(560px,92%);margin:clamp(28px,9vh,110px) auto}
+a{color:#596274;text-decoration:none}
+section{background:white;border:1px solid #e4e7ec;border-radius:22px;padding:clamp(20px,5vw,36px);margin-top:20px;box-shadow:0 12px 40px #12203308}
+small{color:#087355;background:#e6f8f0;border-radius:16px;padding:5px 12px;font-weight:600}
+h1{font-size:clamp(21px,5vw,28px);margin:16px 0 6px}
+p,footer{color:#596274;font-size:14px;margin:0 0 22px}
+label{display:block;font-weight:600}
+textarea{display:block;width:100%;padding:14px;background:#f8fafb;border:1px solid #ccd2dc;border-radius:12px;font:16px/1.5 monospace;margin:8px 0 16px;resize:vertical}
+div{display:flex;gap:12px}
+button{cursor:pointer;background:#eef0f4;border:0;border-radius:12px;padding:12px 20px;font:600 15px system-ui;color:inherit}
+button:first-child{background:#191e26;color:white;flex:1}
+button:disabled{opacity:.5;cursor:default}
+dl{margin:20px 0 0}dl div{padding:10px 0;border-top:1px solid #e4e7ec;justify-content:space-between}
+dt{color:#596274;flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#message:not(:empty){margin:16px 0 0;color:#ad361c}
+footer{margin:18px 8px}
+</style>
+<script type="module" src="./page.js"></script>
+</head>
+<body>
+<main>
+<a href="/">← 返回商城</a>
+<section>
+<small>仅在本机解析</small>
+<h1>ChatGPT 账号状态查询</h1>
+<p>查看 Session 中记录的邮箱、套餐和会话到期时间。结果是生成时的快照，无法确认当前登录或订阅状态。</p>
+<label for="raw">Session JSON</label>
+<textarea id="raw" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="粘贴自己的 JSON，可先移除所有令牌"></textarea>
+<div><button id="check" disabled>本地查询</button><button id="clear">清空</button></div>
+<aside aria-live="polite">
+<p id="message"></p>
+<dl hidden>
+<div><dt>账号邮箱</dt><dd id="email"></dd></div>
+<div><dt>套餐</dt><dd id="plan"></dd></div>
+<div><dt>会话到期时间</dt><dd id="expiry"></dd></div>
+</dl>
+</aside>
+</section>
+<footer>仅需 user.email、account.planType 或 expires。页面不上传、不保存输入，查询后立即清空原文。会话到期时间与会员到期时间不同。</footer>
+</main>
+</body>
+</html>
