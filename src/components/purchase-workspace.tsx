@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, errorMessage } from '@/lib/api'
-import { countryLabel, smsCountries, smsCountryCodes } from '@/lib/sms-country'
+import { countryLabel, smsCountries, smsCountryCodes, sellableSmsCountries } from '@/lib/sms-country'
 import { SmsCodeForm } from './cdk-payment'
 import { MembershipScene } from './membership-scene'
 import { ArrowDown, ArrowRight, Check, ChevronRight, CircleHelp, LockKeyhole, ShieldCheck, UserRound, Wallet } from 'lucide-react'
@@ -35,7 +35,7 @@ export function PurchaseWorkspace({ onRedeem, product, plans, plan, selected, st
         <div className="product-pitch"><h3>一次接码，清楚明了。</h3><p>{singleTest ? '输入卡密后自动匹配国家，验卡通过后手动取号。' : '输入卡密后自动匹配国家，在订单中获取手机号和验证码。'}</p></div>
         <div className="plan-label"><span>{singleTest ? '卡密国家' : '支持国家'}</span><span>无需手动选择</span></div>
         <div className="sms-countries">
-          {cardOnly?<div><strong>{countryLabel('MX')}</strong></div>:smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
+          {cardOnly?sellableSmsCountries.map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>):smsCountryCodes.slice(0,-1).map(code => <div key={code}><strong>{countryLabel(code)}</strong></div>)}
           {!cardOnly && <div className="sms-flag-row" role="img" aria-label={'更多国家，'+smsCountryCodes.map(code=>smsCountries[code].name).join('、')} title={smsCountryCodes.map(code=>smsCountries[code].name).join('、')}>
             <strong>更多</strong>
             {(['FR','DE','US','BR','IN'] as const).map(code=><span key={code} aria-hidden="true">{smsCountries[code].flag}</span>)}
