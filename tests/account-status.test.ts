@@ -14,8 +14,8 @@ test('does not infer free or expiry from missing fields', () => {
   assert.equal(readSnapshot('{"user":{"email":"alex@example.com"}}').plan, '未提供')
   for (const raw of ['null','bad','{}','{"accessToken":"private"}','{"expires":"0"}','{"account":{"planType":"<script>"}}']) assert.equal(readSnapshot(raw), null)
 })
-test('standalone page blocks connections and has no storage or network calls', () => {
+test('subscription form blocks connections and has no storage or network calls', () => {
   const read = (name: string) => readFileSync('public/account-status/'+name,'utf8')
-  assert.match(read('index.html'), /connect-src 'none'.*form-action 'none'/)
+  assert.match(readFileSync('src/components/subscription-form.html','utf8'), /connect-src 'none'.*form-action 'none'/)
   assert.doesNotMatch(read('page.js')+read('read.js'), /fetch|XMLHttpRequest|sendBeacon|Storage|indexedDB|cookie|console\.|innerHTML/)
 })

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground);font:14px/1.6 var(--font-sans,system-ui)}
+main{padding:clamp(18px,5vw,32px)}
+label{font-size:18px;font-weight:600}
+textarea{display:block;width:100%;padding:16px;border:1px solid var(--border);background:var(--panel-tint);color:inherit;border-radius:12px;font:15px/1.55 monospace;margin:16px 0 20px;resize:vertical;min-height:110px}
+textarea:focus{outline:2px solid var(--primary);outline-offset:2px}
+textarea::placeholder,dt{color:var(--muted-foreground)}
+div{display:flex;gap:12px}
+button{cursor:pointer;background:var(--secondary);border:0;border-radius:12px;padding:13px 20px;font:600 14px var(--font-sans,system-ui);color:inherit}
+button:first-child{background:var(--primary);color:var(--primary-foreground);flex:1}
+button:hover{filter:brightness(.95)}
+button:disabled{opacity:.55;cursor:default}
+dl{margin:20px 0 0}dl div{padding:12px 0;border-top:1px solid var(--border);justify-content:space-between}
+dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#message{margin:0}#message:not(:empty){margin-top:16px;color:#c43b24}.dark #message:not(:empty){color:#ff9283}
+</style>
+<script type="module" src="/account-status/page.js"></script>
+</head>
+<body>
+<main>
+<label for="raw">Session JSON</label>
+<textarea id="raw" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="粘贴自己的 Session JSON，可移除所有令牌"></textarea>
+<div><button id="check" disabled>查询订阅</button><button id="clear">清空</button></div>
+<aside aria-live="polite">
+<p id="message"></p>
+<dl hidden>
+<div><dt>账号邮箱</dt><dd id="email"></dd></div>
+<div><dt>订阅套餐</dt><dd id="plan"></dd></div>
+<div><dt>会话到期时间</dt><dd id="expiry"></dd></div>
+</dl>
+</aside>
+</main>
+</body>
+</html>

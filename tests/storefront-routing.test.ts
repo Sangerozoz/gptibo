@@ -60,3 +60,11 @@ test('buyer API selection stays with the referral shop through product and order
  for(const path of ['/','/orders','/join']) assert.deepEqual(storefrontScopeHeaders(current(path)), {})
  assert.deepEqual(storefrontScopeHeaders(current('/r/bad')), {'X-Storefront-Shop':'!'})
 })
+
+test('subscription navigation preserves shop scope and query', () => {
+  for (const base of ['', '/s/example']) {
+    const href = storefrontHref('subscription', current(base+'/orders', '', '?lang=en'))
+    assert.equal(href, base+'/subscription?lang=en')
+    assert.equal(readStorefrontPage(current(base+'/subscription')), 'subscription')
+  }
+})

@@ -12,13 +12,14 @@ function basePath(pathname: string) {
 }
 
 export function storefrontHref(page: string, current: StorefrontLocation = location) {
-  const suffix = page === 'store' ? '/' : page === 'orders' ? '/orders' : `/product/${encodeURIComponent(page.slice('product/'.length))}`
+  const suffix = page === 'store' ? '/' : page === 'subscription' ? '/subscription' : page === 'orders' ? '/orders' : `/product/${encodeURIComponent(page.slice('product/'.length))}`
   const base = basePath(current.pathname)
   return (page === 'store' && base ? base : base + suffix) + current.search
 }
 
 function pathPage(current: StorefrontLocation) {
   const path = current.pathname.slice(basePath(current.pathname).length).replace(/\/$/, '')
+  if (path === '/subscription') return 'subscription'
   if (path === '/orders') return 'orders'
   const product = path.match(/^\/product\/([^/]+)$/)
   if (product) {
