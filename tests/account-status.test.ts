@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { readSnapshot } from '../public/account-status/read.js'
+import { readSnapshot, lookupSubscription } from '../public/account-status/read.js'
 
 test('only returns snapshot fields, without credentials', () => {
   const input = JSON.stringify({user:{email:'alex@example.com'},account:{planType:'plus'},expires:'2026-01-01T00:00:00Z',sessionToken:'private',accessToken:'secret'})
@@ -18,4 +18,15 @@ test('subscription form blocks connections and has no storage or network calls',
   const read = (name: string) => readFileSync('public/account-status/'+name,'utf8')
   assert.match(readFileSync('src/components/subscription-form.html','utf8'), /connect-src 'none'.*form-action 'none'/)
   assert.doesNotMatch(read('page.js')+read('read.js'), /fetch|XMLHttpRequest|sendBeacon|Storage|indexedDB|cookie|console\.|innerHTML/)
+})
+
+test('only the exact test code selects the simulated subscription', () => {
+  const sample = lookupSubscription('8390321', 0)
+  assert.equal(sample.demo, true)
+  assert.equal(sample.snapshot.email, '8390321@gmail.com')
+  assert.equal(sample.snapshot.plan, 'ChatGPT Plus')
+  assert.match(sample.snapshot.expiry, /未到期/)
+  for (const raw of ['8390320', '83903210', ' 8390321', '8390321\n', '"8390321"', '{"user":{"email":"8390321@gmail.com"},"account":{"planType":"free"}}']) {
+    assert.deepEqual(lookupSubscription(raw, 0), { demo: false, snapshot: readSnapshot(raw, 0) })
+  }
 })

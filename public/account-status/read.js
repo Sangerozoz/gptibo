@@ -1,3 +1,13 @@
+export function lookupSubscription(raw, now = Date.now(), english = false) {
+  if (raw !== '8390321') return { demo: false, snapshot: readSnapshot(raw, now, english) }
+  const sample = {
+    user: { email: '8390321@gmail.com' },
+    account: { planType: 'ChatGPT Plus' },
+    expires: new Date(now + 30 * 86400000).toISOString(),
+  }
+  return { demo: true, snapshot: readSnapshot(JSON.stringify(sample), now, english) }
+}
+
 export function readSnapshot(raw, now = Date.now(), english = false) {
   if (raw.length > 131072) return null
   let data

@@ -1,4 +1,4 @@
-import { readSnapshot } from './read.js'
+import { lookupSubscription } from './read.js'
 
 const raw = document.querySelector('#raw')
 const check = document.querySelector('#check')
@@ -16,6 +16,7 @@ if (english) {
 
 function resetResult() {
   message.textContent = ''
+  message.classList.remove('demo')
   result.hidden = true
   for (const field of result.querySelectorAll('dd')) field.textContent = ''
   check.disabled = !raw.value.trim()
@@ -26,13 +27,17 @@ function clear() {
 }
 raw.addEventListener('input', resetResult)
 check.addEventListener('click', () => {
-  const snapshot = readSnapshot(raw.value, Date.now(), english)
+  const { demo, snapshot } = lookupSubscription(raw.value, Date.now(), english)
   clear()
   if (!snapshot) {
     message.textContent = english ? 'Check your JSON and include an email, plan or session expiry.' : '请检查 JSON 格式，至少保留邮箱、套餐或会话到期时间中的一项。'
     return
   }
   for (const [key, value] of Object.entries(snapshot)) document.getElementById(key).textContent = value
+  if (demo) {
+    message.classList.add('demo')
+    message.textContent = english ? 'Test data · Simulated subscription' : '测试数据 · 模拟订阅信息'
+  }
   result.hidden = false
 })
 document.querySelector('#clear').addEventListener('click', () => {
