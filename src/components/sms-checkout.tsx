@@ -100,10 +100,10 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
   if(phase)return <div className="sms-checkout">
-    {order.smsPhone && <div className="sms-phone-panel"><div className="sms-phone-caption"><Phone size={14}/> {countryLabel('MX')}</div><strong>{order.smsPhone}</strong><CopyButton value={order.smsPhone} label="复制号码"/></div>}
+    {order.smsPhone && <div className="sms-phone-panel"><div className="sms-phone-caption"><Phone size={14}/> {order.smsCountry ? countryLabel(order.smsCountry) : '接码号码'}</div><strong>{order.smsPhone}</strong><CopyButton value={order.smsPhone} label="复制号码"/></div>}
     {error && <p role="alert" className="copy-error">{error}</p>}
     <div className="result-body">
-      {phase==='ready'&&<><h3>卡密验证通过</h3><p>{order.issueError||'暂未取得号码，可重试或取消退回卡密。'}</p><Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>重新取号</Button></>}
+      {phase==='ready'&&<><h3>卡密验证通过</h3><p>{order.issueError||'暂未取得号码，可重试或取消退回卡密。'}</p>{order.smsCountry && <p className="sms-query-description">本卡密为 {countryLabel(order.smsCountry)} 号码。</p>}<Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>重新取号</Button></>}
       {phase==='buying'&&<p>正在取号，请稍候…</p>}
       {phase==='waiting'&&<><h3>等待验证码</h3><p>收到验证码后自动完成订单。</p><Button disabled={busy} onClick={()=>action('check')}>查询结果</Button>
       <Button variant="outline" disabled={busy||!order.swapsLeft||!!remaining(order.swapAt??0)||!remaining(order.swapUntil??0)} onClick={()=>action('replace-phone')}>

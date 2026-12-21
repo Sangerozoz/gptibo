@@ -1,5 +1,5 @@
 import { smsCountries, type SmsCountry } from '../../shared/sms-countries.ts'
-export { smsCountries, smsCountryCodes, type SmsCountry } from '../../shared/sms-countries.ts'
+export { smsCountries, smsCountryCodes, sellableSmsCountries, type SmsCountry } from '../../shared/sms-countries.ts'
 export const defaultSmsCountry: SmsCountry = 'MX'
 
 export function countryLabel(code?: SmsCountry) {

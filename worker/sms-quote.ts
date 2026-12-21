@@ -4,6 +4,8 @@ import { fivesimPrices } from './fivesim/client.ts'
 
 const regions = {
   MX: 'mexico',
+  PL: 'poland',
+  DK: 'denmark',
   GB: 'england',
   US: 'usa',
   DE: 'germany',

@@ -10,9 +10,26 @@ import {
 import { singleTestAuth } from './channels.ts'
 import { revokedCardSql } from './sms-cards.ts'
 
-// Supplier routing. A named operator is pinned deliberately: `any` lets 5SIM pick
-// the cheapest operator, which is not always the one that receives SMS.
-const plan = { country: 'mexico', operator: 'virtual66', product: 'openai' }
+// Supplier routing. The country comes from the redeemed card, never from the
+// buyer: an admin issues a card for a specific country and that is the only
+// country the buyer can get a number for.
+//
+// The operator is pinned deliberately. `any` lets 5SIM pick the cheapest
+// operator, which is not always the one that receives SMS.
+const operator = 'virtual66'
+const product = 'openai'
+const supplierCountries = {
+  MX: 'mexico',
+  PL: 'poland',
+  DK: 'denmark',
+} as const
+type RoutedCountry = keyof typeof supplierCountries
+const routable = (value: unknown): value is RoutedCountry =>
+  typeof value === 'string' && Object.hasOwn(supplierCountries, value)
+const routeFor = (country: unknown) => {
+  if (!routable(country)) return null
+  return { country: supplierCountries[country], operator, product }
+}
 const stamp =
   'updated_at=?,version=version+1,last_event_id=lower(hex(randomblob(16)))'
 export const cardOnly = (env: Env) =>
@@ -39,7 +56,7 @@ export async function reserve(
     created_at,updated_at,last_event_id,sms_card_id,demo_country,card_phase)
     SELECT ?,?,?,?,p.id,p.name,p.price_cents,'live','session',?,?,?,c.id,c.country,'ready'
     FROM catalog_plans p JOIN direct_products d ON d.id=p.product_id CROSS JOIN sms_cards c
-    WHERE p.id='codex-sms-once' AND p.enabled=1 AND d.listed=1 AND c.digest=? AND c.country='MX'
+    WHERE p.id='codex-sms-once' AND p.enabled=1 AND d.listed=1 AND c.digest=? AND c.country IN ('MX','PL','DK')
     AND c.status='available' AND c.state='enabled' AND (c.expires_at IS NULL OR c.expires_at>?)
     AND NOT ${revokedCardSql.replace('sms_cards.id', 'c.id')}
     AND NOT EXISTS(SELECT 1 FROM local_single_test WHERE card_id=c.id AND phase NOT IN ('ready','cancelled'))
@@ -85,10 +102,11 @@ async function transition(
     )
     .run()
 }
-const matches = (order: FiveSimOrder) =>
-  order.country === plan.country && order.product === plan.product
+const matches = (order: FiveSimOrder, route: { country: string; product: string }) =>
+  order.country === route.country && order.product === route.product
 async function collect(env: Env, o: Order, order: FiveSimOrder) {
-  if (!matches(order) || order.phone !== o.sms_phone)
+  const route = routeFor(o.demo_country)
+  if (!route || !matches(order, route) || order.phone !== o.sms_phone)
     return transition(env, o, 'review')
   const code = order.sms.find((s) => s.code.trim())?.code.trim()
   if (code) return transition(env, o, 'used', code)
@@ -106,6 +124,11 @@ async function buy(env: Env, o: Order, replacing = false) {
   const now = Date.now(),
     limit = Number(env.SMS_DAILY_LIMIT),
     maxPrice = Number(env.SMS_MAX_PRICE)
+  // The card decides the country. An unroutable card must never fall back to a
+  // default country, or a buyer could receive a number they did not pay for.
+  const route = routeFor(o.demo_country)
+  if (!route)
+    throw new ApiError('该卡密的国家暂不支持取号，请联系商家。', 409)
   if (
     !cardOnly(env) ||
     !Number.isInteger(limit) ||
@@ -161,14 +184,14 @@ async function buy(env: Env, o: Order, replacing = false) {
     try {
       let receipt = await fivesimCheck(auth, o.card_supplier)
       if (
-        matches(receipt) &&
+        matches(receipt, route) &&
         receipt.phone === o.sms_phone &&
         !receipt.sms.length &&
         ['PENDING', 'RECEIVED'].includes(receipt.status)
       )
         receipt = await fivesimCancel(auth, o.card_supplier)
       if (
-        !matches(receipt) ||
+        !matches(receipt, route) ||
         receipt.phone !== o.sms_phone ||
         receipt.sms.length ||
         !['CANCELED', 'TIMEOUT'].includes(receipt.status)
@@ -223,7 +246,7 @@ async function buy(env: Env, o: Order, replacing = false) {
     // its listed price, so the ceiling is verified after the purchase instead.
     order = await fivesimBuyActivation(
       auth,
-      plan.operator === 'any' ? { ...plan, maxPrice } : plan,
+      route.operator === 'any' ? { ...route, maxPrice } : route,
     )
   } catch (e) {
     return transition(
@@ -232,7 +255,7 @@ async function buy(env: Env, o: Order, replacing = false) {
       e instanceof ApiError && e.status === 409 ? 'returned' : 'review',
     )
   }
-  const valid = matches(order) && order.price <= maxPrice
+  const valid = matches(order, route) && order.price <= maxPrice
   const waiting = await env.INTEREST_DB.prepare(
     `UPDATE orders SET card_supplier=?,card_cost=?,card_phase=?,sms_phone=?,card_checked=?,demo_next=?+1000*demo_cooldown,${stamp}
     WHERE id=? AND card_phase='buying' RETURNING *`,
@@ -279,9 +302,11 @@ export async function cardAction(env: Env, o: Order, action: unknown) {
           ? await singleTestAuth(env, o.card_channel)
           : env
         let result = await fivesimCheck(auth, o.card_supplier)
+        const route = routeFor(o.demo_country)
         if (
           cancel &&
-          matches(result) &&
+          route &&
+          matches(result, route) &&
           result.phone === o.sms_phone &&
           !result.sms.length &&
           ['PENDING', 'RECEIVED'].includes(result.status)

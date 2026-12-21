@@ -5,13 +5,15 @@ import { Copy, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { defaultSmsCountry, smsCountryCodes, countryLabel, type SmsCountry } from '@/lib/sms-country'
+import { defaultSmsCountry, smsCountryCodes, countryLabel, sellableSmsCountries, type SmsCountry } from '@/lib/sms-country'
 import { api, errorMessage } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
 import { AdminSelect } from './AdminSelect'
 
 const endpoint = '/api/admin/sms-cards'
 const countries = Object.fromEntries(smsCountryCodes.map(code => [code, countryLabel(code)]))
+// Card-only mode sells just the countries the supplier actually routes.
+const sellableCountries = Object.fromEntries(sellableSmsCountries.map(code => [code, countryLabel(code)]))
 const statuses = { available:'未使用', locked:'使用中', used:'已使用' }
 const states = {enabled:'已启用', disabled:'已停用', banned:'已封禁'}
 const tabs = {...statuses,banned:'已封禁'}
@@ -48,7 +50,7 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
     const timer=window.setTimeout(()=>{setNow(Date.now());setRefresh(v=>v+1)},Math.min(2147483647,Math.max(1,next-Date.now())))
     return ()=>window.clearTimeout(timer)
   },[data,now])
-  const [country,setCountry] = useState<string>(cardOnly?'MX':defaultSmsCountry)
+  const [country,setCountry] = useState<string>(defaultSmsCountry)
   const [busy,setBusy] = useState(false)
   const [modal,setModal] = useState<Modal>()
   const [failure,setFailure] = useState('')
@@ -186,7 +188,7 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
         onChange={value=>{setQuery({...query,[key]:value==='all'?'':value});setPage(1)}}/>)}
       <Button type="submit" variant="outline">查询</Button>
       <Button type="button" variant="ghost" onClick={()=>{setSearch('');setQuery({...initial,status:query.status});setPage(1)}}>重置</Button>
-      <Button type="button" disabled={busy} onClick={()=>{setCountry(cardOnly?'MX':defaultSmsCountry);open({kind:'generate'})}}>生成卡密</Button>
+      <Button type="button" disabled={busy} onClick={()=>{setCountry(defaultSmsCountry);open({kind:'generate'})}}>生成卡密</Button>
     </form>
     {chosen.length>0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b" role="group" aria-label="卡密批量操作">
       <span className="admin-subtle mr-auto">已选 {chosen.length} 张</span>
@@ -268,7 +270,7 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
             <div className="grid grid-cols-2 gap-4">
               <label className="grid gap-2 text-sm">生成数量<Input name="count" type="number" min={1} max={100} defaultValue={1} required/></label>
               <div className="grid gap-2 text-sm"><label htmlFor="sms-card-country">接码国家</label>
-                <AdminSelect id="sms-card-country" label="卡密国家" options={options(cardOnly?{MX:countries.MX}:countries)} value={country} onChange={setCountry} disabled={busy}/></div>
+                <AdminSelect id="sms-card-country" label="卡密国家" options={options(cardOnly?sellableCountries:countries)} value={country} onChange={setCountry} disabled={busy}/></div>
               <label className="grid gap-2 text-sm">有效期（天）<Input name="days" type="number" min={1} max={3650} defaultValue={30} required/></label>
               <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>

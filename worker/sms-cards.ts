@@ -1,6 +1,6 @@
 import { singleTestAuth } from './channels.ts'
 import { fivesimCheck } from './fivesim/client.ts'
-import { isSmsCountry, type SmsCountry } from '../shared/sms-countries.ts'
+import { isSmsCountry, isSellableSmsCountry, type SmsCountry } from '../shared/sms-countries.ts'
 import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
@@ -95,7 +95,7 @@ export async function smsCards(request: Request, env: Env) {
   }
   if (data.action==='generate') {
     const {country,count,days}=data
-    if(env.SMS_CARD_ONLY==='true'&&(country!=='MX'||data.trial))throw new ApiError('当前仅可生成墨西哥正式卡密。')
+    if(env.SMS_CARD_ONLY==='true'&&(!isSellableSmsCountry(country)||data.trial))throw new ApiError('当前仅可生成墨西哥、波兰、丹麦的正式卡密。')
     if (!isSmsCountry(country)) throw new ApiError('请选择支持的接码国家。')
     if (typeof count!=='number'||!Number.isInteger(count)||count<1||count>100 ||
         typeof days!=='number'||!Number.isInteger(days)||days<1||days>3650)
