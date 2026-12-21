@@ -5,14 +5,15 @@ import { seedAdminEmailCode } from './admin-email-fixture.ts'
 import { hash } from '../worker/platform.ts'
 import { totpCode } from '../worker/totp.ts'
 
-const THREE_DAYS_MS = 72 * 60 * 60 * 1000
+const hour = 60 * 60 * 1000
 const roles = [
   { name: 'admin', table: 'admin_sessions', session: '/api/admin/session', logout: '/api/admin/logout' },
   { name: 'partner', table: 'partner_sessions', session: '/api/partner/auth/session', logout: '/api/partner/auth/logout' },
   { name: 'customer', table: 'customer_email_sessions', session: '/api/orders/recovery/session', logout: '/api/orders/recovery/logout' },
 ] as const
 
-for (const role of roles) test(`${role.name}: cookie and server session last exactly three days, while logout revokes immediately`, async t => {
+for (const role of roles) test(`${role.name}: cookie and server session expire at the fixed role deadline, while logout revokes immediately`, async t => {
+  const lifetime = (role.name === 'admin' ? 3 : 72) * hour
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const s = await customerFixture(); t.after(() => s.db.close())
@@ -43,21 +44,32 @@ for (const role of roles) test(`${role.name}: cookie and server session last exa
   assert.equal(response.status, 200, await response.clone().text())
   const header = response.headers.get('Set-Cookie')!
   assert.match(header, new RegExp(`^__Host-ymx_${role.name}=`))
-  assert.match(header, /Max-Age=259200(?:;|$)/)
+  assert.match(header, new RegExp(`Max-Age=${lifetime / 1000}(?:;|$)`))
   assert.match(header, /HttpOnly/); assert.match(header, /SameSite=Strict/); assert.match(header, /Secure/)
   const cookie = header.split(';')[0], tokenHash = await hash(cookie.split('=')[1])
-  assert.equal(s.db.prepare(`SELECT expires_at FROM ${role.table} WHERE token_hash=?`).get(tokenHash)!.expires_at, issuedAt + THREE_DAYS_MS)
-  for (const elapsed of [8 * 60 * 60 * 1000 + 1, THREE_DAYS_MS - 1]) {
+  assert.equal(s.db.prepare(`SELECT expires_at FROM ${role.table} WHERE token_hash=?`).get(tokenHash)!.expires_at, issuedAt + lifetime)
+  if (role.name === 'admin') {
+    const legacy = crypto.randomUUID().replaceAll('-', '').repeat(2)
+    s.db.prepare(`INSERT INTO admin_sessions(token_hash,credential_version,expires_at)
+      SELECT ?,substr(credential_version,4),? FROM admin_sessions WHERE token_hash=?`)
+      .run(await hash(legacy), issuedAt + 72 * hour, tokenHash)
+    const oldCookie = cookie.split('=')[0] + '=' + legacy
+    now = issuedAt + lifetime - 1
+    assert.equal(await authenticated(oldCookie), true)
+    now++
+    assert.equal(await authenticated(oldCookie), false)
+  }
+  for (const elapsed of [hour, lifetime - 1]) {
     now = issuedAt + elapsed
     assert.equal(await authenticated(cookie), true)
   }
-  now = issuedAt + THREE_DAYS_MS
+  now = issuedAt + lifetime
   assert.equal(await authenticated(cookie), false)
-  // A new valid session can still be logged out well before its three-day expiry.
+  // A new valid session can still be logged out well before expiry.
   const second = await login()
   assert.equal(second.status, 200, await second.clone().text())
   const secondCookie = second.headers.get('Set-Cookie')!.split(';')[0]
-  now += 24 * 60 * 60 * 1000
+  now += hour
   assert.equal(await authenticated(secondCookie), true)
   const logout = await s.request(role.logout, {}, secondCookie)
   assert.equal(logout.status, 200); assert.match(logout.headers.get('Set-Cookie')!, /Max-Age=0(?:;|$)/)

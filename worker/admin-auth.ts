@@ -1,4 +1,4 @@
-import { ApiError, body, cookie, hash, json, LOGIN_SESSION_SECONDS, randomToken, readCookie, type Env } from './platform.ts'
+import { ApiError, body, cookie, hash, json, randomToken, readCookie, type Env } from './platform.ts'
 import { validTotpSecret, verifyTotp } from './totp.ts'
 import { sendVerificationEmail } from './email.ts'
 
@@ -22,6 +22,9 @@ function localDevAdmin(request: Request, env: Env) {
     return loopback(requestUrl) && loopback(siteUrl) && siteUrl.pathname === '/' && !siteUrl.search && !siteUrl.hash
   } catch { return false }
 }
+const ADMIN_SESSION_SECONDS = 3 * 60 * 60
+const LEGACY_SESSION_SECONDS = 72 * 60 * 60
+const sessionVersion = (version: string) => '3h:' + version
 const credentialVersion = (env: Env) => hash('admin-email-totp-v1:' + adminLoginEmail(env) + ':' + env.ADMIN_USERNAME + ':' + env.ADMIN_TOTP_SECRET)
 const codeHash = (env: Env, version: string, id: string, code: string) => hash('admin-email:' + env.ADMIN_TOTP_SECRET + ':' + version + ':' + id + ':' + code)
 const invalidLogin = () => new ApiError('用户名、邮箱验证码或 2FA 验证码不正确，或验证码已失效。', 401)
@@ -31,7 +34,15 @@ export async function requireAdmin(request: Request, env: Env) {
   const token = readCookie(request, 'admin')
   if (!token) throw new ApiError('请先登录管理后台。', 401)
   const session = await env.INTEREST_DB.prepare('SELECT expires_at, credential_version FROM admin_sessions WHERE token_hash = ?').bind(await hash(token)).first<{ expires_at: number; credential_version: string }>()
-  if (!session || session.expires_at <= Date.now() || session.credential_version !== await credentialVersion(env)) throw new ApiError('登录已过期，请重新登录。', 401)
+  const expired = () => new ApiError('登录已过期，请重新登录。', 401)
+  if (!session) throw expired()
+  const version = await credentialVersion(env)
+  // Existing rows store only the deadline. Recover their original login time.
+  const expiresAt = session.credential_version === version
+    ? session.expires_at - (LEGACY_SESSION_SECONDS - ADMIN_SESSION_SECONDS) * 1000
+    : session.credential_version === sessionVersion(version) ? session.expires_at : 0
+  if (expiresAt <= Date.now()) throw expired()
+  return expiresAt
 }
 async function reserveAttempt(env: Env, key: string, now: number, maximum: number, duration = 15 * 60000) {
   const limit = await env.INTEREST_DB.prepare('INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END RETURNING attempts,reset_at').bind(key, now + duration, now, now).first<{ attempts: number; reset_at: number }>()
@@ -46,7 +57,7 @@ export async function authRoute(request: Request, env: Env, path: string) {
   if (path === '/api/admin/session' && request.method === 'GET') {
     if (localDevAdmin(request, env)) return json({ configured: true, authenticated: true, devMode: true, mailReady: mailReady(env), username: env.ADMIN_USERNAME || 'local-admin', partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' })
     if (!configured(env)) return json({ configured: false, authenticated: false, mailReady: mailReady(env), partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' })
-    try { await requireAdmin(request, env); return json({ configured: true, authenticated: true, cardOnly:env.SMS_CARD_ONLY==='true'&&env.ORDER_TESTING_ENABLED!=='true', mailReady: mailReady(env), username: env.ADMIN_USERNAME, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }) }
+    try { const expiresAt = await requireAdmin(request, env); return json({ configured: true, authenticated: true, expiresAt, serverTime: Date.now(), cardOnly:env.SMS_CARD_ONLY==='true'&&env.ORDER_TESTING_ENABLED!=='true', mailReady: mailReady(env), username: env.ADMIN_USERNAME, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }) }
     catch (e) { if (e instanceof ApiError && e.status === 401) return json({ configured: true, authenticated: false, mailReady: mailReady(env), partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }); throw e }
   }
   if (path === '/api/admin/login/email-code' && request.method === 'POST') {
@@ -101,11 +112,11 @@ export async function authRoute(request: Request, env: Env, path: string) {
       db.prepare('DELETE FROM admin_sessions WHERE expires_at<=?').bind(now),
       db.prepare('INSERT INTO admin_totp_usage(credential_version,last_step,login_token) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM admin_email_login_codes WHERE id=? AND credential_version=? AND code_hash=? AND ready=1 AND consumed_by IS NULL AND attempts<=5 AND expires_at>?) ON CONFLICT(credential_version) DO UPDATE SET last_step=excluded.last_step,login_token=excluded.login_token WHERE admin_totp_usage.last_step<excluded.last_step').bind(version, step, tokenHash, data.challenge, version, challenge.code_hash, now),
       db.prepare('UPDATE admin_email_login_codes SET consumed_by=? WHERE id=? AND credential_version=? AND code_hash=? AND ready=1 AND consumed_by IS NULL AND attempts<=5 AND expires_at>? AND EXISTS(SELECT 1 FROM admin_totp_usage WHERE credential_version=? AND last_step=? AND login_token=?)').bind(tokenHash, data.challenge, version, challenge.code_hash, now, version, step, tokenHash),
-      db.prepare('INSERT INTO admin_sessions(token_hash,credential_version,expires_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM admin_email_login_codes WHERE id=? AND consumed_by=?)').bind(tokenHash, version, now + LOGIN_SESSION_SECONDS * 1000, data.challenge, tokenHash),
+      db.prepare('INSERT INTO admin_sessions(token_hash,credential_version,expires_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM admin_email_login_codes WHERE id=? AND consumed_by=?)').bind(tokenHash, sessionVersion(version), now + ADMIN_SESSION_SECONDS * 1000, data.challenge, tokenHash),
       db.prepare('DELETE FROM admin_login_limits WHERE (key=? OR key=? OR reset_at<=?) AND EXISTS(SELECT 1 FROM admin_sessions WHERE token_hash=?)').bind(key, accountKey, now, tokenHash),
     ])
     if (!await db.prepare('SELECT token_hash FROM admin_sessions WHERE token_hash=?').bind(tokenHash).first()) throw invalidLogin()
-    return json({ ok: true }, 200, { 'Set-Cookie': cookie(request, 'admin', token, LOGIN_SESSION_SECONDS) })
+    return json({ ok: true }, 200, { 'Set-Cookie': cookie(request, 'admin', token, ADMIN_SESSION_SECONDS) })
   }
   if (path === '/api/admin/logout' && request.method === 'POST') {
     await body(request)

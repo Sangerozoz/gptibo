@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from './api'
 
 // Keep authentication changes separate from ordinary query errors.
-export function useSession<T extends { authenticated: boolean }>(path: string, scope: 'admin' | 'partner', enabled = true) {
+export function useSession<T extends { authenticated: boolean; expiresAt?: number; serverTime?: number }>(path: string, scope: 'admin' | 'partner', enabled = true) {
   const [session, setSession] = useState<T>()
   const [error, setError] = useState('')
   const generation = useRef(0)
@@ -38,5 +38,13 @@ export function useSession<T extends { authenticated: boolean }>(path: string, s
       window.removeEventListener('ymx-session-expired', expired)
     }
   }, [check, clear, enabled, scope])
+  useEffect(() => {
+    if (!enabled || scope !== 'admin' || !session?.authenticated || !session.expiresAt || !session.serverTime) return
+    const timer = window.setTimeout(() => {
+      clear()
+      setError('登录已过期，请重新登录。')
+    }, Math.max(0, session.expiresAt - session.serverTime))
+    return () => window.clearTimeout(timer)
+  }, [clear, enabled, scope, session])
   return { session, error, setError, check, clear }
 }
