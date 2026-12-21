@@ -10,7 +10,7 @@ if (english) {
   raw.placeholder = 'Paste your Session JSON. All tokens can be removed.'
   check.textContent = 'Check subscription'
   document.querySelector('#clear').textContent = 'Clear'
-  const labels = ['Email', 'Plan', 'Session expiry']
+  const labels = ['Email', 'Plan', 'Session expiry', 'Expired?']
   result.querySelectorAll('dt').forEach((item, i) => { item.textContent = labels[i] })
 }
 
@@ -33,7 +33,13 @@ check.addEventListener('click', () => {
     message.textContent = english ? 'Check your JSON and include an email, plan or session expiry.' : '请检查 JSON 格式，至少保留邮箱、套餐或会话到期时间中的一项。'
     return
   }
-  for (const [key, value] of Object.entries(snapshot)) document.getElementById(key).textContent = value
+  for (const key of ['email', 'plan', 'expiry']) document.getElementById(key).textContent = snapshot[key]
+  const badge = document.getElementById('status')
+  const labels = english
+    ? { active: 'Not expired', expired: 'Expired', unknown: 'Unknown' }
+    : { active: '未到期', expired: '已到期', unknown: '未知' }
+  badge.dataset.state = snapshot.status
+  badge.textContent = labels[snapshot.status]
   if (demo) {
     message.classList.add('demo')
     message.textContent = english ? 'Test data · Simulated subscription' : '测试数据 · 模拟订阅信息'

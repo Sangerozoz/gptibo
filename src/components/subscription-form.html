@@ -20,6 +20,11 @@ dl{margin:20px 0 0}dl div{padding:12px 0;border-top:1px solid var(--border);just
 dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #message{margin:0}#message:not(:empty){margin-top:16px;color:#c43b24}.dark #message:not(:empty){color:#ff9283}
 html body #message.demo:not(:empty){color:var(--primary);font-weight:600}
+#status{align-self:center;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600;line-height:1.5;background:var(--secondary);color:var(--foreground)}
+#status[data-state="active"]{background:#e5f7ec;color:#126539}
+#status[data-state="expired"]{background:#ffebe9;color:#ac261d}
+.dark #status[data-state="active"]{background:#123725;color:#87e5ac}
+.dark #status[data-state="expired"]{background:#451f20;color:#ffa49e}
 </style>
 <script type="module" src="/account-status/page.js"></script>
 </head>
@@ -34,6 +39,7 @@ html body #message.demo:not(:empty){color:var(--primary);font-weight:600}
 <div><dt>账号邮箱</dt><dd id="email"></dd></div>
 <div><dt>订阅套餐</dt><dd id="plan"></dd></div>
 <div><dt>会话到期时间</dt><dd id="expiry"></dd></div>
+<div><dt>是否到期</dt><dd id="status"></dd></div>
 </dl>
 </aside>
 </main>

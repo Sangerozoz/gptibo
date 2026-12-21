@@ -20,10 +20,10 @@ export function readSnapshot(raw, now = Date.now(), english = false) {
   const time = typeof expires === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(expires) ? Date.parse(expires) : NaN
   if (!address && !tier && !Number.isFinite(time)) return null
   const missing = english ? 'Not provided' : '未提供'
-  const suffix = english ? (time <= now ? ' (expired)' : ' (not yet expired)') : (time <= now ? '（已过期）' : '（未到期）')
   return {
     email: address ?? missing,
     plan: tier ?? missing,
-    expiry: Number.isFinite(time) ? new Date(time).toLocaleString(english ? 'en-US' : 'zh-CN', {timeZoneName:'short'}) + suffix : (english ? 'Missing or invalid' : '未提供或格式无效'),
+    status: !Number.isFinite(time) ? 'unknown' : time <= now ? 'expired' : 'active',
+    expiry: Number.isFinite(time) ? new Date(time).toLocaleString(english ? 'en-US' : 'zh-CN', {timeZoneName:'short'}) : (english ? 'Missing or invalid' : '未提供或格式无效'),
   }
 }
