@@ -1,0 +1,6 @@
+{
+  "name": "opensun-storefront",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-09-26",
+  "services": [{ "binding": "STORE", "service": "opensun-store" }]
+}
