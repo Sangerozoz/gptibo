@@ -19,9 +19,31 @@ export function CopyButton({ value, label, iconOnly, textOnly, size, ...props }:
     if (locked.current) return
     locked.current = true
     setResult({ value, status: 'pending' })
-    try { await navigator.clipboard.writeText(value); setResult({ value, status: 'copied' }) }
-    catch { setResult({ value, status: 'error' }) }
-    finally { locked.current = false }
+    try {
+      await navigator.clipboard.writeText(value)
+      setResult({ value, status: 'copied' })
+      return
+    } catch {
+      // The async clipboard API is unavailable outside a secure context, such as
+      // an http preview. Fall back to execCommand instead of reporting failure.
+    }
+    try {
+      const area = document.createElement('textarea')
+      area.value = value
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      area.style.pointerEvents = 'none'
+      document.body.appendChild(area)
+      area.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(area)
+      setResult({ value, status: ok ? 'copied' : 'error' })
+    } catch {
+      setResult({ value, status: 'error' })
+    } finally {
+      locked.current = false
+    }
   }
   const Icon = status === 'copied' ? Check : status === 'error' ? TriangleAlert : status === 'pending' ? LoaderCircle : Copy
   return <span className="copy-control" data-state={status}>

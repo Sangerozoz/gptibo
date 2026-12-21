@@ -147,13 +147,33 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
     })
   }
   async function copy(codes:string[],label:string) {
+    const text=codes.join('\n')
     try {
-      await navigator.clipboard.writeText(codes.join('\n'))
+      await navigator.clipboard.writeText(text)
       setNotice(label+'已复制')
+      return
     } catch {
-      open({kind:'codes',codes})
-      setFailure('请选中卡密手动复制。')
+      // The async clipboard API is unavailable outside a secure context, which is
+      // exactly where an admin previews the store. Fall through to execCommand
+      // rather than opening the manual-copy dialog.
     }
+    try {
+      const area=document.createElement('textarea')
+      area.value=text
+      area.setAttribute('readonly','')
+      area.style.position='fixed'
+      area.style.opacity='0'
+      area.style.pointerEvents='none'
+      document.body.appendChild(area)
+      area.select()
+      const ok=document.execCommand('copy')
+      document.body.removeChild(area)
+      if (ok) { setNotice(label+'已复制'); return }
+    } catch {
+      // Both paths failed; the dialog is the last resort.
+    }
+    open({kind:'codes',codes})
+    setFailure('浏览器禁止自动复制，请手动选取。')
   }
   function copyCards(cards:Card[]) {
     void run(async()=>{
