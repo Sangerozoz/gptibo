@@ -25,6 +25,7 @@ import { localized, productCopy } from '@/lib/direct-store-display'
 import { canonicalStorefrontUrl, storefrontHref } from '@/lib/storefront-routing'
 import { trackVisitor } from '@/lib/visitor-tracking'
 import { isClosedHomepage } from '@/components/site-closed'
+import { AiNews } from './components/ai-news'
 import { SubscriptionLookup } from './components/subscription-lookup'
 import './App.css'
 import './styles/motion.css'
@@ -165,12 +166,12 @@ function App() {
     <a href="#main-content" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>{t('跳转至内容')}</a>
     <header className="site-header"><div className="header-inner">
       <button className="brand" onClick={() => navigate('store')} aria-label={brandName + (locale === 'en' ? ' home' : ' 首页')}><ShopBrand name={brandName} logo={brandLogo} platform={platformBrand} pending={!store.catalogReady && !store.error} /></button>
-      <nav aria-label={t('主导航')}><button aria-current={page === 'store' || isDetail ? 'page' : undefined} className={page === 'store' || isDetail ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('store')}>{t('全部商品')}</button><button aria-current={page === 'subscription' ? 'page' : undefined} className={page === 'subscription' ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('subscription')}>{locale === 'en' ? 'Subscription' : '订阅查询'}</button><button aria-current={page === 'orders' ? 'page' : undefined} className={page === 'orders' ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('orders')}>{t('我的订单')}{orders.length > 0 && <span className="nav-count">{orders.length}</span>}</button><button className="nav-link help-nav" onClick={help}>{t('帮助中心')}</button></nav>
+      <nav aria-label={t('主导航')}><button aria-current={page === 'store' || isDetail ? 'page' : undefined} className={page === 'store' || isDetail ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('store')}>{t('全部商品')}</button><button aria-current={page === 'subscription' ? 'page' : undefined} className={page === 'subscription' ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('subscription')}>{locale === 'en' ? 'Subscription' : '订阅查询'}</button><button aria-current={page === 'news' ? 'page' : undefined} className={page === 'news' ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('news')}>{locale === 'en' ? 'AI News' : 'AI 资讯'}</button><button aria-current={page === 'orders' ? 'page' : undefined} className={page === 'orders' ? 'nav-link selected' : 'nav-link'} onClick={() => navigate('orders')}>{t('我的订单')}{orders.length > 0 && <span className="nav-count">{orders.length}</span>}</button><button className="nav-link help-nav" onClick={help}>{t('帮助中心')}</button></nav>
       <div className="header-actions"><Button variant="ghost" className="language-button" lang={locale === 'en' ? 'zh-CN' : 'en'} aria-label={locale === 'en' ? '切换为简体中文' : 'Switch to English'} onClick={() => setLocale(locale === 'en' ? 'zh-CN' : 'en')}>{locale === 'en' ? '中文' : 'EN'}</Button><Button variant="ghost" size="icon" className="theme-button" aria-label={t(dark ? '切换亮色模式' : '切换暗色模式')} onClick={() => setDark(v => !v)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</Button><span className="header-divider" /><Button variant="ghost" className="support-button" aria-label={t('联系支持')} aria-haspopup="dialog" aria-expanded={supportOpen} onClick={openSupport}><LifeBuoy data-icon="inline-start" /><span>{t('联系支持')}</span></Button></div>
     </div></header>
     <main id="main-content" tabIndex={-1}>
-      {page !== 'subscription' && store.error && <div className="storage-warning" role="alert">{t(store.error)} <Button variant="ghost" onClick={() => void store.refresh()}>{t('重试')}</Button></div>}
-      {page === 'subscription' ? <SubscriptionLookup english={locale === 'en'} dark={dark} /> : page === 'store' ? <><section className={`store-intro page-width reveal-in${platformBrand ? ' store-intro-platform' : ''}`}>
+      {page !== 'subscription' && page !== 'news' && store.error && <div className="storage-warning" role="alert">{t(store.error)} <Button variant="ghost" onClick={() => void store.refresh()}>{t('重试')}</Button></div>}
+      {page === 'news' ? <AiNews english={locale === 'en'} /> : page === 'subscription' ? <SubscriptionLookup english={locale === 'en'} dark={dark} /> : page === 'store' ? <><section className={`store-intro page-width reveal-in${platformBrand ? ' store-intro-platform' : ''}`}>
         {platformBrand ? <>
           <div className="store-intro-main">
             <h1>{locale === 'en' ? t('最稳定、最丰富的 AI 聚合平台') : <>最稳定、最丰富的 <span>AI 聚合平台</span></>}</h1>

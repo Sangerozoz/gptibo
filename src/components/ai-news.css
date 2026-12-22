@@ -1,0 +1,31 @@
+.ai-news { max-width:960px }
+.news-info,.news-alert { margin:12px 0 24px; font-size:13px; color:var(--muted-foreground) }
+.news-alert { background:var(--secondary); color:var(--foreground); border-radius:12px; padding:16px }
+.news-day { margin-top:36px }
+.news-day h2 { font-size:17px; font-weight:600; letter-spacing:-.02em; margin:0 0 20px }
+.news-day ol { margin:0; padding:0; list-style:none }
+.news-day li { display:grid; grid-template-columns:76px minmax(0,1fr); gap:28px; position:relative; padding-bottom:18px }
+.news-day li::before { content:""; position:absolute; top:30px; bottom:-30px; left:75px; width:1px; background:var(--border) }
+.news-day li:last-child::before { display:none }
+.news-day li>time { font-size:14px; font-variant-numeric:tabular-nums; line-height:20px; padding-top:20px; position:relative; color:var(--muted-foreground) }
+.news-day li>time::after { content:""; position:absolute; width:9px; height:9px; border-radius:50%; background:currentColor; top:26px; right:-4px; box-shadow:0 0 0 4px var(--background) }
+.news-day:first-of-type li:first-child>time { color:var(--primary); font-weight:600 }
+.news-day a { display:block; padding:20px 24px; border-radius:18px; background:var(--card); color:inherit; border:1px solid var(--border); text-decoration:none; overflow-wrap:anywhere; transition:border-color .18s }
+.news-day a:hover,.news-day a:focus-visible { border-color:var(--primary) }
+.news-category { display:inline-block; background:var(--secondary); color:var(--muted-foreground); font-size:12px; line-height:20px; font-weight:500; padding:0 9px; border-radius:99px }
+.news-day h3 { font-size:18px; line-height:1.5; font-weight:600; margin:10px 0 0 }
+.news-day h3 svg { display:inline; vertical-align:middle; color:var(--muted-foreground) }
+.news-day a:hover svg { color:var(--primary) }
+.news-day p { font-size:14px; line-height:1.8; margin:8px 0 0; color:var(--muted-foreground) }
+.store-layout .header-inner nav { min-width:0; overflow-x:auto; scrollbar-width:none }
+.store-layout .header-inner nav .nav-link { flex:none; white-space:nowrap }
+@media(max-width:760px) {
+  .news-day li { grid-template-columns:52px minmax(0,1fr); gap:14px }
+  .news-day li::before { left:51px }
+  .news-day li>time { font-size:12px; padding-top:15px }
+  .news-day li>time::after { top:21px }
+  .news-day a { padding:15px; border-radius:14px }
+  .news-day h3 { font-size:16px }
+  .news-day p { font-size:13px }
+  .news-info { font-size:12px }
+}
