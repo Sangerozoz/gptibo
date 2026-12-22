@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import { newsInterval, type NewsFeed } from '../../shared/ai-news'
+import { newsInterval, newsRetentionMs, type NewsFeed } from '../../shared/ai-news'
+import { CodexResetRadarCard } from './codex-reset-radar'
 import './ai-news.css'
 
 const zone = 'Asia/Shanghai'
@@ -44,8 +45,11 @@ export function AiNews({ english }: { english: boolean }) {
     }
   }, [revision])
   const date = new Intl.DateTimeFormat(english ? 'en-US' : 'zh-CN', { timeZone: zone, year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+  const now = feed?.checked ?? 0
+  const cutoff = now - newsRetentionMs
+  const recentItems = feed ? feed.items.filter(item => item.published >= cutoff) : []
   const groups = new Map<string, NewsFeed['items']>()
-  for (const item of feed?.items ?? []) {
+  for (const item of recentItems) {
     const key = day.format(item.published)
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(item)
@@ -59,12 +63,14 @@ export function AiNews({ english }: { english: boolean }) {
     </div>
     <p className="news-info" role="status">
       {feed && <>{english ? 'Last checked ' : '上次检查 '}{clock.format(feed.checked)} · </>}
-      {english ? 'Beijing time · Refreshes every 5 minutes' : '北京时间 · 每 5 分钟自动刷新'}
+      {english ? 'Last 7 days · Beijing time · Refreshes every 5 minutes' : '仅保留近 7 天 · 北京时间 · 每 5 分钟自动刷新'}
     </p>
     {failed && <p className="news-alert" role="alert">{feed
       ? english ? 'Update failed. Showing previous stories.' : '刷新失败，已保留上次的资讯。'
       : english ? 'News unavailable. Please try again.' : '暂时无法获取资讯，请点击刷新重试。'}</p>}
     {!feed && busy && <p role="status">{english ? 'Loading news…' : '正在获取最新资讯…'}</p>}
+    {feed?.resetRadar && <CodexResetRadarCard radar={feed.resetRadar} now={now} english={english} />}
+    {feed && groups.size === 0 && <p className="news-empty">{english ? 'No stories in the last 7 days.' : '近 7 天暂无新资讯。'}</p>}
     {[...groups].map(([key, items]) => <section key={key} className="news-day">
       <h2><time dateTime={key}>{date.format(items[0].published)}</time></h2>
       <ol>{items.map(item => <li key={item.link}>

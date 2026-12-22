@@ -20,9 +20,96 @@
 .news-cover { width:30%; aspect-ratio:16/10; background:var(--secondary) }
 .news-day a:hover svg { color:var(--primary) }
 .news-day p { font-size:14px; line-height:1.8; margin:8px 0 0; color:var(--muted-foreground) }
+.news-empty { margin:24px 0; padding:24px; border-radius:18px; background:var(--card); color:var(--muted-foreground); font-size:14px; text-align:center }
+
+/* Codex Reset Tracker — styled to match site's light/dark card system */
+.codex-radar { display:grid; gap:14px; margin:0 0 36px; --radar-banked:#d97706 }
+.dark .codex-radar { --radar-banked:#f0c36d }
+.radar-hero,.radar-card { background:var(--card); border-radius:18px; padding:22px 24px }
+.radar-hero { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:28px; align-items:center }
+.radar-heading-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.radar-live-note { font-size:12px; color:var(--muted-foreground) }
+.radar-hero h2 { margin:10px 0 0; font-size:22px; font-weight:700; letter-spacing:-.02em; line-height:1.3 }
+.radar-desc { margin:8px 0 0; font-size:13px; line-height:1.7; color:var(--muted-foreground); max-width:560px }
+.radar-latest { margin:16px 0 0; padding:14px 16px; border-radius:14px; background:var(--panel-tint,var(--secondary)) }
+.radar-latest-meta { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+.radar-latest-left { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.radar-badge { display:inline-block; font-size:12px; font-weight:600; line-height:20px; padding:0 9px; border-radius:99px }
+.radar-badge-regular { background:color-mix(in srgb,var(--primary) 14%,transparent); color:var(--primary) }
+.radar-badge-banked { background:color-mix(in srgb,var(--radar-banked) 16%,transparent); color:var(--radar-banked) }
+.radar-relative { font-size:12px; color:var(--muted-foreground) }
+.radar-latest-meta a { display:inline-flex; align-items:center; gap:3px; font-size:12px; font-weight:500; color:var(--primary); text-decoration:none }
+.radar-latest-meta a:hover { text-decoration:underline }
+.radar-latest blockquote { margin:8px 0 0; font-size:13px; line-height:1.6; color:var(--foreground); overflow-wrap:anywhere }
+
+.radar-hero-side { display:flex; align-items:center; gap:24px; padding-left:24px; border-left:1px solid var(--border) }
+.radar-elapsed { min-width:136px }
+.radar-metric-label { font-size:13px; font-weight:500; color:var(--muted-foreground) }
+.radar-elapsed-value { margin:6px 0 0; display:flex; align-items:baseline; gap:4px; font-variant-numeric:tabular-nums }
+.radar-elapsed-value strong { font-size:32px; font-weight:700; letter-spacing:-.03em; line-height:1.1; color:var(--foreground) }
+.radar-elapsed-value span { font-size:13px; color:var(--muted-foreground); margin-right:4px }
+.radar-elapsed-time { margin:8px 0 0; display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted-foreground); font-variant-numeric:tabular-nums; white-space:nowrap }
+
+.radar-gauge { position:relative; display:flex; flex-direction:column; align-items:center; gap:6px; flex:none }
+.radar-gauge svg { display:block; transform:rotate(-90deg) }
+.radar-gauge-track { fill:none; stroke:var(--secondary); stroke-width:6 }
+.radar-gauge-fill { fill:none; stroke:var(--primary); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset .35s ease }
+.radar-gauge-center { position:absolute; top:0; left:0; width:88px; height:88px; display:grid; place-items:center; font-variant-numeric:tabular-nums }
+.radar-gauge-center strong { font-size:16px; font-weight:700; color:var(--foreground) }
+.radar-gauge-caption { font-size:11px; color:var(--muted-foreground); white-space:nowrap }
+
+.radar-metrics { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr); gap:14px }
+.radar-card { display:flex; flex-direction:column }
+.radar-card-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.radar-card-sub { font-size:12px; color:var(--muted-foreground); font-variant-numeric:tabular-nums }
+.radar-big-num { margin:10px 0 0; display:flex; align-items:baseline; gap:6px; font-variant-numeric:tabular-nums }
+.radar-big-num strong { font-size:30px; font-weight:700; letter-spacing:-.03em; line-height:1.15; color:var(--foreground) }
+.radar-big-num span { font-size:13px; color:var(--muted-foreground) }
+.radar-big-date { font-size:18px; font-weight:700; color:var(--foreground) }
+
+.radar-track { position:relative; height:6px; border-radius:99px; background:var(--secondary); margin:18px 0 22px }
+.radar-track-fill { height:100%; border-radius:99px; background:var(--primary); min-width:4px }
+.radar-track-fill.is-overdue { background:var(--radar-banked) }
+.radar-track-avg { position:absolute; top:-4px; bottom:-4px; width:1.5px; background:var(--muted-foreground); opacity:.65 }
+.radar-track-avg i { position:absolute; top:14px; left:50%; transform:translateX(-50%); font-style:normal; font-size:11px; color:var(--muted-foreground); white-space:nowrap }
+
+.radar-split-bar { display:flex; height:6px; border-radius:99px; overflow:hidden; background:var(--secondary); gap:2px; margin:18px 0 14px }
+.radar-split-regular { background:var(--primary); border-radius:99px }
+.radar-split-banked { background:var(--radar-banked); border-radius:99px }
+
+.radar-card-foot { margin:auto 0 0; font-size:12px; color:var(--muted-foreground); font-variant-numeric:tabular-nums }
+.radar-card-foot-bottom { padding-top:24px }
+.radar-legend { display:inline-flex; align-items:center; gap:14px; flex-wrap:wrap }
+.radar-legend > span { display:inline-flex; align-items:center; gap:6px }
+.radar-dot { display:inline-block; width:8px; height:8px; border-radius:3px }
+.radar-dot-regular { background:var(--primary) }
+.radar-dot-banked { background:var(--radar-banked) }
+
+.radar-calendar-head h3 { margin:0; font-size:16px; font-weight:600 }
+.radar-calendar-head p { margin:4px 0 0; font-size:12px; color:var(--muted-foreground) }
+.radar-calendar-scroll { margin-top:16px; overflow-x:auto; padding-bottom:4px }
+.radar-calendar-inner { min-width:640px }
+.radar-cal-months { display:grid; gap:3px; padding-left:24px; margin-bottom:6px; font-size:11px; color:var(--muted-foreground) }
+.radar-cal-months span { white-space:nowrap }
+.radar-cal-body { display:grid; grid-template-columns:20px minmax(0,1fr); gap:4px; align-items:stretch }
+.radar-cal-weekdays { display:grid; grid-template-rows:repeat(7,1fr); gap:3px; font-size:11px; color:var(--muted-foreground); line-height:1 }
+.radar-cal-weekdays span { display:flex; align-items:center }
+.radar-cal-grid { display:grid; gap:3px }
+.radar-cal-col { display:grid; grid-template-rows:repeat(7,1fr); gap:3px }
+.radar-cal-cell { display:block; aspect-ratio:1; border-radius:3px; background:var(--secondary) }
+.radar-cal-cell.is-future { opacity:.35 }
+.radar-cal-cell.is-regular { background:var(--primary) }
+.radar-cal-cell.is-banked { background:var(--radar-banked) }
+.radar-cal-cell.is-today { outline:1.5px solid var(--foreground); outline-offset:1px }
+.radar-calendar-foot { margin-top:14px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--muted-foreground) }
+
 .store-layout .header-inner nav { min-width:0; overflow-x:auto; scrollbar-width:none }
 .store-layout .header-inner nav .nav-link { flex:none; white-space:nowrap }
 @media(max-width:760px) {
+  .radar-hero { grid-template-columns:1fr; gap:18px }
+  .radar-hero-side { padding-left:0; padding-top:16px; border-left:0; border-top:1px solid var(--border); justify-content:space-between }
+  .radar-metrics { grid-template-columns:1fr }
+  .radar-hero,.radar-card { padding:16px 18px; border-radius:14px }
   .news-day li { grid-template-columns:52px minmax(0,1fr); gap:14px }
   .news-day li::before { left:51px }
   .news-day li>time { font-size:12px; padding-top:15px }
