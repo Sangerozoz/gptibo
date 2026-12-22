@@ -27,7 +27,8 @@ test('news route supports direct and scoped storefronts', () => {
 test('read-only fixed feed refreshes at five minutes and retains previous stories on failure', async t => {
   let now = Date.now(), calls = 0
   t.mock.method(Date,'now',() => now)
-  t.mock.method(globalThis,'fetch',async (target: string) => {
+  t.mock.method(globalThis,'fetch',async (target: string, options: RequestInit) => {
+    assert.equal(options.redirect, 'manual')
     if (target === 'https://prodclub.ai/radar/news') return new Response('')
     assert.equal(target,'https://prodclub.ai/radar/feed.xml')
     calls++

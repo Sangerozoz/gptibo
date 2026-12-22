@@ -2,6 +2,7 @@ import { SaxesParser } from 'saxes'
 import { newsInterval, type NewsFeed, type NewsItem } from '../shared/ai-news.ts'
 import { boundedResponseText } from './bounded-response.ts'
 
+const agent = 'OpenSunNews/1.0 (+https://shop.opensun.store/news)'
 const source = 'https://prodclub.ai/radar/feed.xml'
 
 function summary(html: string) {
@@ -63,7 +64,7 @@ async function picture(path: string) {
   if (!imagePath.test(path)) return new Response(null, { status: 404 })
   try {
     const r = await fetch('https://media.prodclub.ai/radar/' + path, {
-      redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { 'User-Agent': agent }, redirect: 'manual', signal: AbortSignal.timeout(10000),
       cf: { cacheEverything: true, cacheTtl: 86400 },
     } as RequestInit)
     if (!r.ok || r.headers.get('content-type')?.split(';')[0] !== 'image/webp') throw new Error('Image unavailable')
@@ -73,7 +74,8 @@ async function picture(path: string) {
 
 async function sourcePage() {
   const r = await fetch('https://prodclub.ai/radar/news', {
-    redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { 'User-Agent': agent },
+    redirect: 'manual', signal: AbortSignal.timeout(8000),
     cf: { cacheEverything: true, cacheTtlByStatus: { '200': 300, '400-599': 0 } },
   } as RequestInit)
   return r.ok ? boundedResponseText(r, 2_000_000) : ''
@@ -82,8 +84,8 @@ async function sourcePage() {
 async function refresh(): Promise<NewsFeed> {
   const page = sourcePage().catch(() => '')
   const response = await fetch(source, {
-    redirect: 'error', signal: AbortSignal.timeout(8000),
-    headers: { Accept: 'application/rss+xml, application/xml' },
+    redirect: 'manual', signal: AbortSignal.timeout(8000),
+    headers: { 'User-Agent': agent, Accept: 'application/rss+xml, application/xml' },
     cf: { cacheEverything: true, cacheTtlByStatus: { '200': 300, '400-599': 0 } },
   } as RequestInit)
   if (!response.ok) throw new Error('RSS unavailable')
