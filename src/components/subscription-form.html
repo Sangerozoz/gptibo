@@ -30,7 +30,10 @@ button:first-child{background:var(--primary);color:var(--primary-foreground);fle
 button:hover{filter:brightness(.95)}
 button:disabled{opacity:.55;cursor:default}
 dl{margin:20px 0 0}dl div{padding:12px 0;border-top:1px solid var(--border);justify-content:space-between}
-dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+dt{flex:none}
+#age:not(:empty){display:inline-block;margin-inline-start:8px;color:var(--muted-foreground);font-size:13px}
+#created{white-space:nowrap}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #message{margin:0}#message:not(:empty){margin-top:16px;color:#c43b24}.dark #message:not(:empty){color:#ff9283}
 #status{align-self:center;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600;line-height:1.5;background:var(--secondary);color:var(--foreground)}
 #status[data-state="active"]{background:#e5f7ec;color:#126539}
@@ -54,6 +57,8 @@ dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 <p id="message"></p>
 <dl hidden>
 <div><dt>账号邮箱</dt><dd id="email"></dd></div>
+<div><dt>用户名</dt><dd id="username"></dd></div>
+<div><dt>账号创建时间</dt><dd><span id="created"></span><span id="age"></span></dd></div>
 <div><dt>会话到期时间</dt><dd id="expiry"></dd></div>
 <div><dt>是否到期</dt><dd id="status"></dd></div>
 </dl>
