@@ -10,11 +10,9 @@
 .news-day li>time { font-size:14px; font-variant-numeric:tabular-nums; line-height:20px; padding-top:20px; position:relative; color:var(--muted-foreground) }
 .news-day li>time::after { content:""; position:absolute; width:9px; height:9px; border-radius:50%; background:currentColor; top:26px; right:-4px; box-shadow:0 0 0 4px var(--background) }
 .news-day:first-of-type li:first-child>time { color:var(--primary); font-weight:600 }
-.news-day article { display:block; padding:20px 24px; border-radius:18px; background:var(--card); color:inherit; border:1px solid var(--border); text-decoration:none; overflow-wrap:anywhere; transition:border-color .18s }
-.news-day article:has(a:hover),.news-day article:focus-within { border-color:var(--primary) }
+.news-day article { display:flow-root; padding:20px 24px; border-radius:18px; background:var(--card); color:inherit; overflow-wrap:anywhere }
 .news-category { display:inline-block; background:var(--secondary); color:var(--muted-foreground); font-size:12px; line-height:20px; font-weight:500; padding:0 9px; border-radius:99px }
 .news-day h3 { font-size:18px; line-height:1.5; font-weight:600; margin:10px 0 0 }
-.news-day article { display:flow-root }
 .news-day a { display:inline-flex; align-items:center; gap:4px; margin-top:12px; font-size:13px; color:var(--primary); text-decoration:none }
 .news-day a:hover { text-decoration:underline }
 .news-avatar,.news-cover { float:right; margin:0 0 10px 20px; object-fit:cover; border-radius:12px }
