@@ -10,7 +10,8 @@ main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr);grid-t
 section,aside{min-width:0;padding:clamp(18px,4vw,32px);border:1px solid var(--border);border-radius:20px;background:var(--card)}
 section{grid-area:input}
 aside{grid-area:result}
-h2{font-size:18px;line-height:1.6;margin:0;font-weight:600}
+#plan{font-size:24px;line-height:1.4;margin:0;font-weight:700;text-align:center;overflow-wrap:anywhere}
+#plan:empty{display:none}
 .note,.empty{color:var(--muted-foreground);line-height:1.75;margin:0;overflow-wrap:anywhere}
 .note{grid-area:note;padding:0 4px}
 .empty{margin-top:16px;padding:24px 16px;border-radius:12px;background:var(--panel-tint);text-align:center}
@@ -31,7 +32,6 @@ button:disabled{opacity:.55;cursor:default}
 dl{margin:20px 0 0}dl div{padding:12px 0;border-top:1px solid var(--border);justify-content:space-between}
 dt{flex:none}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #message{margin:0}#message:not(:empty){margin-top:16px;color:#c43b24}.dark #message:not(:empty){color:#ff9283}
-html body #message.demo:not(:empty){color:var(--primary);font-weight:600}
 #status{align-self:center;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600;line-height:1.5;background:var(--secondary);color:var(--foreground)}
 #status[data-state="active"]{background:#e5f7ec;color:#126539}
 #status[data-state="expired"]{background:#ffebe9;color:#ac261d}
@@ -49,12 +49,11 @@ html body #message.demo:not(:empty){color:var(--primary);font-weight:600}
 </section>
 <p class="note"><span class="zh">结果仅反映生成 Session 时的记录，无法确认实时订阅状态。会话到期时间与会员到期时间不同。</span><span class="en">Results reflect the snapshot. Session expiry is not your subscription renewal date.</span></p>
 <aside aria-live="polite">
-<h2><span class="zh">查询结果</span><span class="en">Results</span></h2>
+<h2 id="plan"></h2>
 <p class="empty"><span class="zh">查询后，订阅信息将显示在这里。</span><span class="en">Your subscription details will appear here.</span></p>
 <p id="message"></p>
 <dl hidden>
 <div><dt>账号邮箱</dt><dd id="email"></dd></div>
-<div><dt>订阅套餐</dt><dd id="plan"></dd></div>
 <div><dt>会话到期时间</dt><dd id="expiry"></dd></div>
 <div><dt>是否到期</dt><dd id="status"></dd></div>
 </dl>
