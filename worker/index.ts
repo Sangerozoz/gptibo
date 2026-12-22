@@ -1,4 +1,5 @@
 import { aiNews } from './ai-news.ts'
+import { accountStatus } from './account-status.ts'
 import { telegramWebhook, retryTelegramInvitations } from './telegram.ts'
 import { reconcileXGift } from './xgift/service.ts'
 import { reconcileDeliverySupplier } from './delivery_supplier/service.ts'
@@ -55,6 +56,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       return error('请求保护服务暂时不可用，请稍后重试。', 503)
     }
     if (url.pathname === '/api/ai-news') return aiNews(request)
+    if (url.pathname === '/api/account-status') return accountStatus(request)
     if (url.pathname === '/api/telegram/webhook') return telegramWebhook(request, env)
     if (url.pathname === '/api/recharge/webhook') return rechargeWebhook(request, env)
     if (url.pathname === '/api/invoices/notify/alipay') return invoiceNotification(request, env)
