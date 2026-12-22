@@ -30,9 +30,6 @@ export function SubscriptionLookup({ english, dark }: { english: boolean; dark: 
     <div className="orders-heading"><div><span className="section-kicker">CHATGPT</span><h1>{title}</h1></div></div>
     <div className="subscription-grid">
       <iframe ref={frame} title={title} srcDoc={form.replace('lang="zh-CN"', english ? 'lang="en"' : 'lang="zh-CN"')} />
-      <aside>
-        <p>{english ? 'Results reflect the snapshot. Session expiry is not your subscription renewal date.' : '结果仅反映生成 Session 时的记录，无法确认实时订阅状态。会话到期时间与会员到期时间不同。'}</p>
-      </aside>
     </div>
   </section>
 }

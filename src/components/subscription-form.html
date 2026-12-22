@@ -6,13 +6,25 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:var(--foreground);font:14px/1.6 var(--font-sans,system-ui)}
-main{padding:clamp(18px,5vw,32px)}
+main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr);grid-template-areas:"input result" "note .";gap:16px 24px}
+section,aside{min-width:0;padding:clamp(18px,4vw,32px);border:1px solid var(--border);border-radius:20px;background:var(--card)}
+section{grid-area:input}
+aside{grid-area:result}
+h2{font-size:18px;line-height:1.6;margin:0;font-weight:600}
+.note,.empty{color:var(--muted-foreground);line-height:1.75;margin:0;overflow-wrap:anywhere}
+.note{grid-area:note;padding:0 4px}
+.empty{margin-top:16px;padding:24px 16px;border-radius:12px;background:var(--panel-tint);text-align:center}
+aside:has(dl:not([hidden]),#message:not(:empty)) .empty,html:lang(en) .zh,html:lang(zh) .en{display:none}
+@media(max-width:760px){
+ main{grid-template-columns:minmax(0,1fr);grid-template-areas:"input" "note" "result";gap:16px}
+ button{padding-inline:12px}
+}
 label{font-size:18px;font-weight:600}
 textarea{display:block;width:100%;padding:16px;border:1px solid var(--border);background:var(--panel-tint);color:inherit;border-radius:12px;font:15px/1.55 monospace;margin:16px 0 20px;resize:vertical;min-height:110px}
 textarea:focus{outline:2px solid var(--primary);outline-offset:2px}
 textarea::placeholder,dt{color:var(--muted-foreground)}
 div{display:flex;gap:12px}
-button{cursor:pointer;background:var(--secondary);border:0;border-radius:12px;padding:13px 20px;font:600 14px var(--font-sans,system-ui);color:inherit}
+button{min-width:0;cursor:pointer;background:var(--secondary);border:0;border-radius:12px;padding:13px 20px;font:600 14px var(--font-sans,system-ui);color:inherit}
 button:first-child{background:var(--primary);color:var(--primary-foreground);flex:1}
 button:hover{filter:brightness(.95)}
 button:disabled{opacity:.55;cursor:default}
@@ -30,10 +42,15 @@ html body #message.demo:not(:empty){color:var(--primary);font-weight:600}
 </head>
 <body>
 <main>
+<section>
 <label for="raw">Session JSON</label>
 <textarea id="raw" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="粘贴自己的 Session JSON，可移除所有令牌"></textarea>
 <div><button id="check" disabled>查询订阅</button><button id="clear">清空</button></div>
+</section>
+<p class="note"><span class="zh">结果仅反映生成 Session 时的记录，无法确认实时订阅状态。会话到期时间与会员到期时间不同。</span><span class="en">Results reflect the snapshot. Session expiry is not your subscription renewal date.</span></p>
 <aside aria-live="polite">
+<h2><span class="zh">查询结果</span><span class="en">Results</span></h2>
+<p class="empty"><span class="zh">查询后，订阅信息将显示在这里。</span><span class="en">Your subscription details will appear here.</span></p>
 <p id="message"></p>
 <dl hidden>
 <div><dt>账号邮箱</dt><dd id="email"></dd></div>
