@@ -42,19 +42,59 @@ export function parseNews(xml: string): NewsItem[] {
   return [...items.values()].sort((a,b) => b.published - a.published).slice(0, 100)
 }
 
+const imagePath = /^(?:media\/\d{4}-\d{2}\/|avatars\/)[\w-]{1,120}\.webp$/
+
+export function attachSources(items: NewsItem[], html: string) {
+  const entries = new Map<string, string>()
+  for (const match of html.matchAll(/<li\s+id="(rnw_[\w-]+)"[^>]*>([\s\S]*?)<\/li>/g)) {
+    entries.set('#' + match[1], match[2])
+  }
+  return items.map(item => {
+    const entry = entries.get(new URL(item.link).hash) || ''
+    const original = entry.match(/<a\s+href="(https:\/\/x\.com\/\w+\/status\/\d+)"[^>]*>\s*<span>查看 X 原帖<\/span>/)?.[1]
+    const pictures = Array.from(entry.matchAll(/<img\b[^>]*\bsrc="https:\/\/media\.prodclub\.ai\/radar\/([^"]+)"/g), m => m[1]).filter(p => imagePath.test(p))
+    const cover = pictures.find(p => p.startsWith('media/'))
+    const picture = cover || pictures.find(p => p.startsWith('avatars/'))
+    return { ...item, original, image: picture ? '/api/ai-news?image=' + encodeURIComponent(picture) : undefined, avatar: !cover }
+  })
+}
+
+async function picture(path: string) {
+  if (!imagePath.test(path)) return new Response(null, { status: 404 })
+  try {
+    const r = await fetch('https://media.prodclub.ai/radar/' + path, {
+      redirect: 'error', signal: AbortSignal.timeout(10000),
+      cf: { cacheEverything: true, cacheTtl: 86400 },
+    } as RequestInit)
+    if (!r.ok || r.headers.get('content-type')?.split(';')[0] !== 'image/webp') throw new Error('Image unavailable')
+    return new Response(r.body, { headers: { 'Content-Type': 'image/webp' } })
+  } catch { return new Response(null, { status: 502 }) }
+}
+
+async function sourcePage() {
+  const r = await fetch('https://prodclub.ai/radar/news', {
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200': 300, '400-599': 0 } },
+  } as RequestInit)
+  return r.ok ? boundedResponseText(r, 2_000_000) : ''
+}
+
 async function refresh(): Promise<NewsFeed> {
+  const page = sourcePage().catch(() => '')
   const response = await fetch(source, {
     redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: { Accept: 'application/rss+xml, application/xml' },
     cf: { cacheEverything: true, cacheTtlByStatus: { '200': 300, '400-599': 0 } },
   } as RequestInit)
   if (!response.ok) throw new Error('RSS unavailable')
-  return { items: parseNews(await boundedResponseText(response)), checked: Date.now() }
+  return { items: attachSources(parseNews(await boundedResponseText(response)), await page), checked: Date.now() }
 }
 
 let last: NewsFeed | undefined
 export async function aiNews(request: Request) {
   if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } })
+  const image = new URL(request.url).searchParams.get('image')
+  if (image !== null) return picture(image)
   try {
     if (!last || Date.now() - last.checked >= newsInterval) last = await refresh()
     return Response.json(last)

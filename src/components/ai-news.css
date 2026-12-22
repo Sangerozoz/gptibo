@@ -10,11 +10,16 @@
 .news-day li>time { font-size:14px; font-variant-numeric:tabular-nums; line-height:20px; padding-top:20px; position:relative; color:var(--muted-foreground) }
 .news-day li>time::after { content:""; position:absolute; width:9px; height:9px; border-radius:50%; background:currentColor; top:26px; right:-4px; box-shadow:0 0 0 4px var(--background) }
 .news-day:first-of-type li:first-child>time { color:var(--primary); font-weight:600 }
-.news-day a { display:block; padding:20px 24px; border-radius:18px; background:var(--card); color:inherit; border:1px solid var(--border); text-decoration:none; overflow-wrap:anywhere; transition:border-color .18s }
-.news-day a:hover,.news-day a:focus-visible { border-color:var(--primary) }
+.news-day article { display:block; padding:20px 24px; border-radius:18px; background:var(--card); color:inherit; border:1px solid var(--border); text-decoration:none; overflow-wrap:anywhere; transition:border-color .18s }
+.news-day article:has(a:hover),.news-day article:focus-within { border-color:var(--primary) }
 .news-category { display:inline-block; background:var(--secondary); color:var(--muted-foreground); font-size:12px; line-height:20px; font-weight:500; padding:0 9px; border-radius:99px }
 .news-day h3 { font-size:18px; line-height:1.5; font-weight:600; margin:10px 0 0 }
-.news-day h3 svg { display:inline; vertical-align:middle; color:var(--muted-foreground) }
+.news-day article { display:flow-root }
+.news-day a { display:inline-flex; align-items:center; gap:4px; margin-top:12px; font-size:13px; color:var(--primary); text-decoration:none }
+.news-day a:hover { text-decoration:underline }
+.news-avatar,.news-cover { float:right; margin:0 0 10px 20px; object-fit:cover; border-radius:12px }
+.news-avatar { width:48px; height:48px; border-radius:50% }
+.news-cover { width:30%; aspect-ratio:16/10; background:var(--secondary) }
 .news-day a:hover svg { color:var(--primary) }
 .news-day p { font-size:14px; line-height:1.8; margin:8px 0 0; color:var(--muted-foreground) }
 .store-layout .header-inner nav { min-width:0; overflow-x:auto; scrollbar-width:none }
@@ -24,7 +29,9 @@
   .news-day li::before { left:51px }
   .news-day li>time { font-size:12px; padding-top:15px }
   .news-day li>time::after { top:21px }
-  .news-day a { padding:15px; border-radius:14px }
+  .news-day article { padding:15px; border-radius:14px }
+  .news-cover { float:none; width:100%; margin:0 0 12px }
+  .news-avatar { width:36px; height:36px; margin-left:8px }
   .news-day h3 { font-size:16px }
   .news-day p { font-size:13px }
   .news-info { font-size:12px }

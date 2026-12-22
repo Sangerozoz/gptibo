@@ -69,11 +69,15 @@ export function AiNews({ english }: { english: boolean }) {
       <h2><time dateTime={key}>{date.format(items[0].published)}</time></h2>
       <ol>{items.map(item => <li key={item.link}>
         <time dateTime={new Date(item.published).toISOString()}>{clock.format(item.published)}</time>
-        <a href={item.link} target="_blank" rel="noopener noreferrer">
+        <article>
+          {item.image && <img key={item.image} className={item.avatar ? 'news-avatar' : 'news-cover'} src={item.image} loading="lazy" alt="" onError={e => { e.currentTarget.hidden = true }} />}
           <span className="news-category">{item.category}</span>
-          <h3>{item.title} <ArrowUpRight size={16} aria-hidden="true" /></h3>
+          <h3>{item.title}</h3>
           {item.summary && <p>{item.summary}</p>}
-        </a>
+          {item.original && <a href={item.original} target="_blank" rel="noopener noreferrer" aria-label={(english ? 'Original post: ' : '查看原帖：') + item.title}>
+            {english ? 'Original post on X' : '查看 X 原帖'} <ArrowUpRight size={14} aria-hidden="true" />
+          </a>}
+        </article>
       </li>)}</ol>
     </section>)}
   </section>
