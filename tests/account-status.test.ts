@@ -302,6 +302,7 @@ test('real free-account payload renders every frontend field like the reference 
   const report = buildReport(payload, payload.checkedAt)
   assert.ok(report)
   assert.equal(report.verdict, '可以开通')
+  assert.equal(report.verdictNote, '')
   assert.equal(report.email, 'sangerxo@gmail.com')
   assert.deepEqual(report.rows.map(row => [row.label, row.value]), [
     ['当前套餐', '免费版'],
@@ -316,4 +317,14 @@ test('real free-account payload renders every frontend field like the reference 
   ])
   assert.match(report.previous?.[2].hint ?? '', /^已过期 \d+ 天$/)
   assert.deepEqual(report.way, { label: '开通方式', value: '直接开通 Plus、Pro', hint: '' })
+})
+
+test('subscription form renders input errors directly below textarea with invalid state styling', () => {
+  const html = readFileSync('src/components/subscription-form.html', 'utf8')
+  const page = readFileSync('public/account-status/page.js', 'utf8')
+  assert.match(html, /<textarea id="raw"[^>]*aria-describedby="input-error"[^>]*><\/textarea>\s*<p id="input-error" role="alert"><\/p>\s*<div class="actions">/)
+  assert.match(html, /textarea\[aria-invalid="true"\]/)
+  assert.match(html, /#input-error:not\(:empty\)\+\.actions/)
+  assert.match(page, /raw\.setAttribute\('aria-invalid',\s*'true'\)/)
+  assert.match(page, /raw\.removeAttribute\('aria-invalid'\)/)
 })

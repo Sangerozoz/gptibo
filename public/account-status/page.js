@@ -3,6 +3,7 @@ import { extractAccessToken, buildReport, buildDemoReport } from './report.js'
 
 const raw = document.querySelector('#raw')
 const check = document.querySelector('#check')
+const inputError = document.querySelector('#input-error')
 const message = document.querySelector('#message')
 const email = document.getElementById('email')
 const copy = document.getElementById('copy-email')
@@ -82,15 +83,23 @@ function showPanel(state) {
 let requestId = 0
 let busy = false
 
+function setInputError(text, invalid = true) {
+  inputError.textContent = text
+  if (text && invalid) raw.setAttribute('aria-invalid', 'true')
+  else raw.removeAttribute('aria-invalid')
+}
+
 function clearResults() {
   clearTimeout(feedbackTimer)
   verdictBox.hidden = true
   delete verdictBox.dataset.answer
   verdict.textContent = ''
   verdictNote.textContent = ''
+  verdictNote.hidden = true
   email.textContent = ''
   copy.hidden = true
   copyLabel(false)
+  setInputError('', false)
   message.textContent = ''
   mainRows.replaceChildren()
   mainRows.hidden = true
@@ -144,6 +153,7 @@ function display(report) {
   verdictBox.dataset.answer = report.answer
   verdict.textContent = report.verdict
   verdictNote.textContent = report.verdictNote
+  verdictNote.hidden = !report.verdictNote
   email.textContent = report.email
   copy.hidden = !report.email.includes('@')
   if (report.rows.length) {
@@ -169,7 +179,7 @@ async function runCheck() {
   const { demo, snapshot } = lookupSubscription(text, Date.now(), english)
   if (!snapshot) {
     clearResults()
-    message.textContent = copyText.missingFormat
+    setInputError(copyText.missingFormat, true)
     return
   }
   if (demo) {
@@ -186,7 +196,7 @@ async function runCheck() {
   const token = extractAccessToken(text)
   if (!token) {
     clearResults()
-    message.textContent = copyText.missingToken
+    setInputError(copyText.missingToken, true)
     return
   }
   const id = ++requestId
@@ -209,20 +219,20 @@ async function runCheck() {
   busy = false
   refreshButton()
   if (!response) {
-    message.textContent = copyText.network
+    setInputError(copyText.network, false)
     return
   }
   if (!response.ok || !payload?.ok) {
     const code = typeof payload?.code === 'string' ? payload.code : ''
-    if (code === 'session_expired') message.textContent = copyText.expired
-    else if (code === 'missing_token') message.textContent = copyText.missingToken
-    else if (code === 'upstream_blocked' || code === 'upstream_unavailable' || code === 'upstream_busy') message.textContent = copyText.failed
-    else message.textContent = typeof payload?.error === 'string' && payload.error ? payload.error : copyText.failed
+    if (code === 'session_expired') setInputError(copyText.expired, true)
+    else if (code === 'missing_token') setInputError(copyText.missingToken, true)
+    else if (code === 'upstream_blocked' || code === 'upstream_unavailable' || code === 'upstream_busy') setInputError(copyText.failed, false)
+    else setInputError(typeof payload?.error === 'string' && payload.error ? payload.error : copyText.failed, response.status === 400 || response.status === 401)
     return
   }
   const report = buildReport(payload, Date.now(), english)
   if (!report) {
-    message.textContent = copyText.failed
+    setInputError(copyText.failed, false)
     return
   }
   display(report)

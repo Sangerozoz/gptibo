@@ -16,16 +16,18 @@ section,aside,#loading{padding:clamp(18px,4vw,32px);border-radius:20px;backgroun
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#loading::before{animation:none}}
 #again{display:block;width:100%;margin-top:22px}
-#verdict{font-size:28px;line-height:1.35;margin:0;font-weight:700;text-align:center;overflow-wrap:anywhere}
+#verdict{font-size:30px;line-height:1.35;margin:0;font-weight:700;text-align:center;overflow-wrap:anywhere}
 #verdict-note{color:var(--muted-foreground);line-height:1.7;margin:8px 0 0;text-align:center;overflow-wrap:anywhere}
-#verdict-box[data-answer="open"] #verdict{color:#1a7f37}
+#verdict-box[data-answer="open"] #verdict{color:var(--primary)}
 #verdict-box[data-answer="subscribed"] #verdict{color:#9a6700}
 #verdict-box[data-answer="blocked"] #verdict{color:#c43b24}
-.dark #verdict-box[data-answer="open"] #verdict{color:#7ee2a8}
+#verdict-box[data-answer="unknown"] #verdict{color:#000}
+.dark #verdict-box[data-answer="open"] #verdict{color:#4ea1ff}
 .dark #verdict-box[data-answer="subscribed"] #verdict{color:#f0c36d}
 .dark #verdict-box[data-answer="blocked"] #verdict{color:#ff9283}
+.dark #verdict-box[data-answer="unknown"] #verdict{color:var(--foreground)}
 .account{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;margin:14px 0 0;font-weight:600}
-#email{min-width:0;overflow-wrap:anywhere}
+#email{min-width:0;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
 #copy-email{flex:none;padding:6px;margin:-3px 0;border-radius:7px;background:transparent;color:var(--muted-foreground)}
 #copy-email:hover,#copy-email:focus-visible{background:var(--secondary);color:var(--foreground)}
 #copy-email svg{display:block}
@@ -39,15 +41,25 @@ dt{flex:none;color:var(--muted-foreground)}
 dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
 .hint{display:inline-block;margin-inline-start:8px;color:var(--muted-foreground);font-size:13px}
 #previous{margin-top:2px}
-#previous h3{margin:16px 0 0;font-size:13px;font-weight:600;color:var(--muted-foreground)}
+#previous h3{margin:16px 0 0;font-size:18px;font-weight:600;color:#000}
+.dark #previous h3{color:var(--foreground)}
+#input-error{margin:8px 2px 0;font-size:13px;line-height:1.5;color:#c43b24;overflow-wrap:anywhere}
+#input-error:empty{display:none}
+.dark #input-error{color:#ff9283}
 #message{margin:12px 0 0;color:#c43b24;text-align:center;overflow-wrap:anywhere}
 #message:empty{display:none}
 .dark #message{color:#ff9283}
 label{font-size:18px;font-weight:600}
-textarea{display:block;width:100%;padding:16px;border:1px solid var(--border);background:var(--panel-tint);color:inherit;border-radius:12px;font:15px/1.55 monospace;margin:16px 0 20px;resize:vertical;min-height:110px}
+textarea{display:block;width:100%;padding:16px;border:1px solid var(--border);background:var(--panel-tint);color:inherit;border-radius:12px;font:15px/1.55 monospace;margin:16px 0 0;resize:vertical;min-height:110px;transition:border-color .15s,box-shadow .15s}
 textarea:focus{outline:2px solid var(--primary);outline-offset:2px}
+textarea[aria-invalid="true"]{border-color:#c43b24;box-shadow:0 0 0 3px rgba(196,59,36,.14)}
+textarea[aria-invalid="true"]:focus{outline:2px solid transparent;outline-offset:2px;border-color:#c43b24;box-shadow:0 0 0 3px rgba(196,59,36,.24)}
+.dark textarea[aria-invalid="true"]{border-color:#ff9283;box-shadow:0 0 0 3px rgba(255,146,131,.18)}
+.dark textarea[aria-invalid="true"]:focus{outline:2px solid transparent;outline-offset:2px;border-color:#ff9283;box-shadow:0 0 0 3px rgba(255,146,131,.28)}
 textarea::placeholder{color:var(--muted-foreground)}
-.actions{display:flex;gap:12px}
+.actions{display:flex;gap:12px;margin-top:20px}
+#input-error:not(:empty)+.actions{margin-top:16px}
+@media(prefers-reduced-motion:reduce){textarea{transition:none}}
 button{min-width:0;cursor:pointer;background:var(--secondary);border:0;border-radius:12px;padding:13px 20px;font:600 14px var(--font-sans,system-ui);color:inherit}
 #check{background:var(--primary);color:var(--primary-foreground);flex:1}
 button:hover{filter:brightness(.95)}
@@ -63,7 +75,8 @@ html:lang(en) .zh,html:lang(zh) .en{display:none}
 <main>
 <section id="input-panel">
 <label for="raw">Session JSON</label>
-<textarea id="raw" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="粘贴 chatgpt.com/api/auth/session 的完整内容（含 accessToken）"></textarea>
+<textarea id="raw" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-error" placeholder="粘贴 chatgpt.com/api/auth/session 的完整内容（含 accessToken）"></textarea>
+<p id="input-error" role="alert"></p>
 <div class="actions"><button id="check" disabled>查询订阅</button><button id="clear">清空</button></div>
 </section>
 <p class="note"><span class="zh">仅查询自己的账号。查询会将访问令牌发送至本站后台，请勿分享 Session。</span><span class="en">Use only your own account. This lookup sends your access token to this site’s server. Do not share your Session.</span></p>
