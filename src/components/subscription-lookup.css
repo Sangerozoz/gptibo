@@ -1,5 +1,5 @@
 .subscription-grid { margin-top:32px }
-.subscription-grid iframe { display:block; width:100%; height:416px; border:0 }
+.subscription-grid iframe { display:block; width:100%; height:416px; border:0; background:var(--background) }
 @media(max-width:760px) {
   .subscription-grid { margin-top:20px }
   .store-layout .header-inner nav { gap:clamp(8px,3vw,18px); overflow-x:auto; scrollbar-width:none }

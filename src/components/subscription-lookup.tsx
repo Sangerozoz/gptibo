@@ -16,7 +16,7 @@ export function SubscriptionLookup({ english, dark }: { english: boolean; dark: 
       if (!doc?.body) return
       doc.documentElement.classList.toggle('dark', dark)
       const theme = getComputedStyle(element)
-      for (const name of ['card','foreground','primary','primary-foreground','border','secondary','muted-foreground','panel-tint','font-sans']) {
+      for (const name of ['background','card','foreground','primary','primary-foreground','border','secondary','muted-foreground','panel-tint','font-sans']) {
         doc.documentElement.style.setProperty('--' + name, theme.getPropertyValue('--' + name))
       }
       observer.disconnect()
