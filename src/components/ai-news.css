@@ -1,4 +1,4 @@
-.ai-news { max-width:960px }
+.ai-news { max-width:960px; overflow-x:clip }
 .news-info,.news-alert { margin:12px 0 24px; font-size:13px; color:var(--muted-foreground) }
 .news-alert { background:var(--secondary); color:var(--foreground); border-radius:12px; padding:16px }
 .news-day { margin-top:36px }
@@ -23,7 +23,8 @@
 .news-empty { margin:24px 0; padding:24px; border-radius:18px; background:var(--card); color:var(--muted-foreground); font-size:14px; text-align:center }
 
 /* Codex Reset Tracker — styled to match site's light/dark card system */
-.codex-radar { display:grid; gap:14px; margin:0 0 36px; --radar-banked:#d97706 }
+.codex-radar { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; margin:0 0 36px; --radar-banked:#d97706 }
+.codex-radar > *,.radar-hero > *,.radar-metrics > *,.radar-calendar-card { min-width:0 }
 .dark .codex-radar { --radar-banked:#f0c36d }
 .radar-hero,.radar-card { background:var(--card); border-radius:18px; padding:22px 24px }
 .radar-hero { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:28px; align-items:center }
@@ -54,7 +55,7 @@
 .radar-gauge svg { display:block; transform:rotate(-90deg) }
 .radar-gauge-track { fill:none; stroke:var(--secondary); stroke-width:6 }
 .radar-gauge-fill { fill:none; stroke:var(--primary); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset .35s ease }
-.radar-gauge-center { position:absolute; top:0; left:0; width:88px; height:88px; display:grid; place-items:center; font-variant-numeric:tabular-nums }
+.radar-gauge-center { position:absolute; top:0; left:50%; transform:translateX(-50%); width:88px; height:88px; display:grid; place-items:center; font-variant-numeric:tabular-nums }
 .radar-gauge-center strong { font-size:16px; font-weight:700; color:var(--foreground) }
 .radar-gauge-caption { font-size:11px; color:var(--muted-foreground); white-space:nowrap }
 
@@ -87,7 +88,7 @@
 
 .radar-calendar-head h3 { margin:0; font-size:16px; font-weight:600 }
 .radar-calendar-head p { margin:4px 0 0; font-size:12px; color:var(--muted-foreground) }
-.radar-calendar-scroll { margin-top:16px; overflow-x:auto; padding-bottom:4px }
+.radar-calendar-scroll { margin-top:16px; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; padding-bottom:6px }
 .radar-calendar-inner { min-width:640px }
 .radar-cal-months { display:grid; gap:3px; padding-left:24px; margin-bottom:6px; font-size:11px; color:var(--muted-foreground) }
 .radar-cal-months span { white-space:nowrap }
@@ -106,10 +107,20 @@
 .store-layout .header-inner nav { min-width:0; overflow-x:auto; scrollbar-width:none }
 .store-layout .header-inner nav .nav-link { flex:none; white-space:nowrap }
 @media(max-width:760px) {
-  .radar-hero { grid-template-columns:1fr; gap:18px }
-  .radar-hero-side { padding-left:0; padding-top:16px; border-left:0; border-top:1px solid var(--border); justify-content:space-between }
-  .radar-metrics { grid-template-columns:1fr }
-  .radar-hero,.radar-card { padding:16px 18px; border-radius:14px }
+  .codex-radar { gap:12px; margin-bottom:28px }
+  .radar-hero { grid-template-columns:minmax(0,1fr); gap:16px }
+  .radar-hero h2 { font-size:20px }
+  .radar-latest { padding:12px 14px }
+  .radar-hero-side { padding-left:0; padding-top:16px; border-left:0; border-top:1px solid var(--border); justify-content:space-between; gap:16px; flex-wrap:wrap }
+  .radar-elapsed { min-width:0; flex:1 1 140px }
+  .radar-elapsed-value strong { font-size:28px }
+  .radar-elapsed-time { white-space:normal; line-height:1.45 }
+  .radar-metrics { grid-template-columns:minmax(0,1fr); gap:12px }
+  .radar-big-num strong { font-size:26px }
+  .radar-card-foot-bottom { padding-top:14px }
+  .radar-hero,.radar-card { padding:16px; border-radius:14px }
+  .news-day { margin-top:28px }
+  .news-day h2 { font-size:16px; margin-bottom:14px }
   .news-day li { grid-template-columns:52px minmax(0,1fr); gap:14px }
   .news-day li::before { left:51px }
   .news-day li>time { font-size:12px; padding-top:15px }
@@ -120,4 +131,16 @@
   .news-day h3 { font-size:16px }
   .news-day p { font-size:13px }
   .news-info { font-size:12px }
+}
+@media(max-width:480px) {
+  .ai-news .orders-heading { flex-wrap:wrap; gap:12px }
+  .radar-hero-side { gap:12px }
+  .radar-gauge svg { width:76px; height:76px }
+  .radar-gauge-center { width:76px; height:76px }
+  .radar-gauge-center strong { font-size:15px }
+  .radar-gauge-caption { white-space:normal; text-align:center }
+  .news-day li { grid-template-columns:minmax(0,1fr); gap:8px; padding-bottom:14px }
+  .news-day li::before { display:none }
+  .news-day li>time { display:inline-flex; align-items:center; gap:8px; padding-top:0; font-size:12px; line-height:1.4 }
+  .news-day li>time::after { position:static; order:-1; width:7px; height:7px; box-shadow:none; flex:none }
 }
