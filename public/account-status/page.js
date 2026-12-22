@@ -40,7 +40,20 @@ copy.addEventListener('click', async () => {
   }
 })
 
+const inputPanel = document.querySelector('#input-panel')
+const loading = document.querySelector('#loading')
+const note = document.querySelector('.note')
+const card = document.querySelector('aside')
+let pending
+function show(state) {
+  inputPanel.hidden = note.hidden = state !== 'input'
+  loading.hidden = state !== 'loading'
+  card.hidden = state !== 'result'
+}
+
 function resetResult() {
+  clearTimeout(pending)
+  show('input')
   clearTimeout(feedbackTimer)
   copy.hidden = true
   copyLabel(false)
@@ -56,9 +69,15 @@ function clear() {
 }
 raw.addEventListener('input', resetResult)
 check.addEventListener('click', () => {
+  if (check.disabled) return
   const { snapshot } = lookupSubscription(raw.value, Date.now(), english)
   clear()
+  show('loading')
+  pending = setTimeout(() => render(snapshot), 450)
+})
+function render(snapshot) {
   if (!snapshot) {
+    show('input')
     message.textContent = english ? 'Check your JSON and include user details, a plan or session expiry.' : '请检查 JSON 格式，至少保留用户信息、套餐或会话到期时间中的一项。'
     return
   }
@@ -71,11 +90,12 @@ check.addEventListener('click', () => {
   badge.dataset.state = snapshot.status
   badge.textContent = labels[snapshot.status]
   result.hidden = false
-})
-document.querySelector('#clear').addEventListener('click', () => {
+  show('result')
+}
+document.querySelectorAll('#clear, #again').forEach(button => button.addEventListener('click', () => {
   clear()
   raw.focus()
-})
+}))
 window.addEventListener('pagehide', clear)
 window.addEventListener('pageshow', event => { if (event.persisted) clear() })
 resetResult()
