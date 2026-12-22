@@ -31,6 +31,13 @@ button:hover{filter:brightness(.95)}
 button:disabled{opacity:.55;cursor:default}
 dl{margin:20px 0 0}dl div{padding:12px 0;border-top:1px solid var(--border);justify-content:space-between}
 dt{flex:none}
+.email-value{display:flex;align-items:center;gap:5px;min-width:0}
+#email{min-width:0}
+#copy-email{flex:none;padding:6px;margin:-3px 0;border-radius:7px;background:transparent;color:var(--muted-foreground)}
+#copy-email:hover,#copy-email:focus-visible{background:var(--secondary);color:var(--foreground)}
+#copy-email svg{display:block}
+#copy-email .tick,#copy-email.copied .copy{display:none}
+#copy-email.copied .tick{display:block;color:var(--primary)}
 #age:not(:empty){display:inline-block;margin-inline-start:8px;color:var(--muted-foreground);font-size:13px}
 #created{white-space:nowrap}
 dd{margin:0;text-align:right;overflow-wrap:anywhere}
@@ -56,7 +63,12 @@ dd{margin:0;text-align:right;overflow-wrap:anywhere}
 <p class="empty"><span class="zh">查询后，订阅信息将显示在这里。</span><span class="en">Your subscription details will appear here.</span></p>
 <p id="message"></p>
 <dl hidden>
-<div><dt>账号邮箱</dt><dd id="email"></dd></div>
+<div><dt>账号邮箱</dt><dd class="email-value"><span id="email"></span>
+<button type="button" id="copy-email" hidden aria-label="复制邮箱" title="复制邮箱">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<g class="copy"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></g>
+<path class="tick" d="m5 12 4 4L19 6"/>
+</svg></button></dd></div>
 <div><dt>用户名</dt><dd id="username"></dd></div>
 <div><dt>账号创建时间</dt><dd><span id="created"></span><span id="age"></span></dd></div>
 <div><dt>会话到期时间</dt><dd id="expiry"></dd></div>

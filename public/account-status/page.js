@@ -14,7 +14,36 @@ if (english) {
   result.querySelectorAll('dt').forEach((item, i) => { item.textContent = labels[i] })
 }
 
+const email = document.getElementById('email')
+const copy = document.getElementById('copy-email')
+let feedbackTimer
+function copyLabel(copied) {
+  const label = copied ? (english ? 'Copied' : '已复制') : (english ? 'Copy email' : '复制邮箱')
+  copy.title = label
+  copy.setAttribute('aria-label', label)
+  copy.classList.toggle('copied', copied)
+}
+copy.addEventListener('click', async () => {
+  const address = email.textContent
+  if (copy.hidden || !address) return
+  try {
+    await navigator.clipboard.writeText(address)
+    if (email.textContent !== address) return
+    clearTimeout(feedbackTimer)
+    message.textContent = ''
+    copyLabel(true)
+    feedbackTimer = setTimeout(() => copyLabel(false), 1600)
+  } catch {
+    if (email.textContent !== address) return
+    window.getSelection()?.selectAllChildren(email)
+    message.textContent = english ? 'Copy unavailable. Please copy the selected email manually.' : '无法自动复制，请手动复制已选中的邮箱。'
+  }
+})
+
 function resetResult() {
+  clearTimeout(feedbackTimer)
+  copy.hidden = true
+  copyLabel(false)
   message.textContent = ''
   document.getElementById('plan').textContent = ''
   result.hidden = true
@@ -34,6 +63,7 @@ check.addEventListener('click', () => {
     return
   }
   for (const key of ['email', 'plan', 'username', 'created', 'age', 'expiry']) document.getElementById(key).textContent = snapshot[key]
+  copy.hidden = !snapshot.email.includes('@')
   const badge = document.getElementById('status')
   const labels = english
     ? { active: 'Not expired', expired: 'Expired', unknown: 'Unknown' }
