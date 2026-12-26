@@ -112,6 +112,7 @@ export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardO
   }
   function generate(e:FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     const form=new FormData(e.currentTarget)
     void run(async()=>{
       const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',trial:trialEnabled===true&&form.has('trial'),country,totp:String(form.get('totp')),
@@ -287,12 +288,12 @@ export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardO
         {modal?.kind==='generate' && <>
           <DialogHeader><DialogTitle>生成卡密</DialogTitle><DialogDescription>每张卡密可兑换一次 Codex 接码服务。有效期从生成时开始。</DialogDescription></DialogHeader>
           <form className="sms-card-generation grid gap-4" onSubmit={generate}>
-            <div className="grid grid-cols-2 gap-4">
-              <label className="grid gap-2 text-sm">生成数量<Input name="count" type="number" min={1} max={100} defaultValue={1} required/></label>
-              <div className="grid gap-2 text-sm"><label htmlFor="sms-card-country">接码国家</label>
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+              <label className="grid min-w-0 gap-2 text-sm">生成数量<Input name="count" type="number" inputMode="numeric" min={1} max={100} defaultValue={1} required/></label>
+              <div className="grid min-w-0 gap-2 text-sm"><label htmlFor="sms-card-country">接码国家</label>
                 <AdminSelect id="sms-card-country" label="卡密国家" options={options(cardOnly?sellableCountries:countries)} value={country} onChange={setCountry} disabled={busy}/></div>
-              <label className="grid gap-2 text-sm">有效期（天）<Input name="days" type="number" min={1} max={3650} defaultValue={30} required/></label>
-              <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
+              <label className="grid min-w-0 gap-2 text-sm">有效期（天）<Input name="days" type="number" inputMode="numeric" min={1} max={3650} defaultValue={30} required/></label>
+              <label className="grid min-w-0 gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
             {trialEnabled && !cardOnly && country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，点击取号即提交，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
@@ -305,7 +306,7 @@ export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardO
         </>}
         {modal?.kind==='codes' && <>
           <DialogHeader><DialogTitle>接码卡密 · {modal.codes.length} 张</DialogTitle><DialogDescription>每行一张，关闭后可在卡密表格中单独复制。</DialogDescription></DialogHeader>
-          <textarea className="w-full rounded-xl border p-3 font-mono text-xs" aria-label="完整卡密" readOnly rows={Math.min(12,modal.codes.length*2+1)} value={modal.codes.join('\n')} onFocus={e=>e.currentTarget.select()}/>
+          <textarea className="w-full min-h-24 max-h-[min(240px,38dvh)] resize-none overflow-y-auto rounded-xl border bg-muted/30 p-3 font-mono text-xs leading-relaxed" aria-label="完整卡密" readOnly rows={Math.min(8, Math.max(2, modal.codes.length + 1))} value={modal.codes.join('\n')} onFocus={e=>e.currentTarget.select()}/>
           {feedback}
           <Button disabled={busy} onClick={()=>void run(()=>copy(modal.codes,''))}>{modal.codes.length>1?'复制全部':'复制卡密'}</Button>
         </>}

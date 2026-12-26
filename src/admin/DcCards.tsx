@@ -79,6 +79,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
   const pending = busy || (loading && !data) || !!error
 
   function open(next?: Modal) {
+    if (next?.kind === 'codes' && document.activeElement instanceof HTMLElement) document.activeElement.blur()
     setModal(next)
     setFailure('')
     setNotice('')
@@ -108,6 +109,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
   function generate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!selectedPlan) return
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     const form = new FormData(e.currentTarget)
     void run(async () => {
       const { codes } = await api<{ codes: string[] }>(endpoint, {
@@ -125,6 +127,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
   }
   function revealCard(e: FormEvent<HTMLFormElement>, card: Card) {
     e.preventDefault()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     const form = new FormData(e.currentTarget)
     void run(async () => {
       const { code } = await api<{ code: string }>(endpoint, {
@@ -273,14 +276,14 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
             <DialogDescription>每张卡密绑定固定商品与档位，用户兑换后提交自己的账号完成直充。有效期从生成时开始。</DialogDescription>
           </DialogHeader>
           <form className="sms-card-generation grid gap-4" onSubmit={generate}>
-            <div className="grid grid-cols-2 gap-4">
-              <label className="grid gap-2 text-sm">生成数量<Input name="count" type="number" min={1} max={100} defaultValue={10} required /></label>
-              <div className="grid gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+              <label className="grid min-w-0 gap-2 text-sm">生成数量<Input name="count" type="number" inputMode="numeric" min={1} max={100} defaultValue={10} required /></label>
+              <div className="grid min-w-0 gap-2 text-sm">
                 <label htmlFor="dc-card-plan">商品与档位</label>
                 <AdminSelect id="dc-card-plan" label="商品与档位" options={planOptions} value={selectedPlan} onChange={setPlan} disabled={busy} />
               </div>
-              <label className="grid gap-2 text-sm">有效期（天）<Input name="days" type="number" min={1} max={3650} defaultValue={30} required /></label>
-              <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off" /></label>
+              <label className="grid min-w-0 gap-2 text-sm">有效期（天）<Input name="days" type="number" inputMode="numeric" min={1} max={3650} defaultValue={30} required /></label>
+              <label className="grid min-w-0 gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off" /></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
             <label className="grid gap-2 text-sm">身份验证器动态码
@@ -313,7 +316,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
             <DialogTitle>{modal.title ?? `直充卡密 · ${modal.codes.length} 张`}</DialogTitle>
             <DialogDescription>每行一张，关闭后仍可在卡密列表中通过二次验证查看。</DialogDescription>
           </DialogHeader>
-          <textarea className="w-full rounded-xl border p-3 font-mono text-xs" aria-label="完整卡密" readOnly rows={Math.min(12, modal.codes.length * 2 + 1)} value={modal.codes.join('\n')} onFocus={e => e.currentTarget.select()} />
+          <textarea className="w-full min-h-24 max-h-[min(240px,38dvh)] resize-none overflow-y-auto rounded-xl border bg-muted/30 p-3 font-mono text-xs leading-relaxed" aria-label="完整卡密" readOnly rows={Math.min(8, Math.max(2, modal.codes.length + 1))} value={modal.codes.join('\n')} onFocus={e => e.currentTarget.select()} />
           {feedback}
           <Button disabled={busy} onClick={() => void run(() => copy(modal.codes, ''))}>{modal.codes.length > 1 ? '复制全部' : '复制卡密'}</Button>
         </>}

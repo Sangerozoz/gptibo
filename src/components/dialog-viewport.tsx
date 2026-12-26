@@ -37,7 +37,8 @@ export function DialogViewport({ children }: { children: ReactNode }) {
     viewport?.addEventListener('scroll', schedule)
     window.addEventListener('resize', schedule)
     element.addEventListener('focusin', schedule)
-    return () => { cancelAnimationFrame(pending); viewport?.removeEventListener('resize', schedule); viewport?.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); element.removeEventListener('focusin', schedule) }
+    element.addEventListener('focusout', schedule)
+    return () => { cancelAnimationFrame(pending); viewport?.removeEventListener('resize', schedule); viewport?.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); element.removeEventListener('focusin', schedule); element.removeEventListener('focusout', schedule) }
   }, [])
   return <div ref={frame} className="dialog-viewport" data-slot="dialog-viewport">{children}</div>
 }

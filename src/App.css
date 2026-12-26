@@ -238,8 +238,9 @@ h1 { font-size:clamp(30px,3.4vw,43px); line-height:1.35; font-weight:600; letter
 .dialog-footer .text-button { font-size:9px; color:var(--muted-foreground); margin-left:auto; flex-shrink:0; }
 .dialog-footer>span:first-child { min-width:0; overflow-wrap:anywhere; }
 .demo-caption { font-size:9px; display:flex; align-items:center; gap:4px; color:var(--muted-foreground); margin-top:10px; }
-.info-dialog { width:calc(100% - 32px); max-width:410px; padding:28px; border-radius:17px; }
+.info-dialog { width:calc(100% - 32px); max-width:410px; padding:28px; border-radius:17px; overflow-y:auto; -webkit-overflow-scrolling:touch; }
 .info-dialog [data-slot=dialog-close] { top:18px; right:18px; }
+@media(max-width:600px) { .info-dialog { padding:20px; } .info-dialog [data-slot=dialog-close] { top:12px; right:12px; } }
 .info-dialog [data-slot=dialog-title] { font-size:23px; line-height:1.4; outline:none; }
 .info-dialog [data-slot=dialog-description] { font-size:12px; }
 .info-dialog button { min-height:44px; border-radius:10px; font-size:13px; font-weight:500; }
