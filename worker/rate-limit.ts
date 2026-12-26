@@ -17,6 +17,9 @@ export async function limitApi(request: Request, env: Env, path: string): Promis
     || (request.method === 'POST' && /^\/api\/admin\/orders\/[^/]+\/(platform-status|delivery|account_supplier)$/.test(path))
     || path.startsWith('/api/admin/account_supplier')
     || (request.method === 'POST' && path === '/api/admin/fivesim/status')
+    || (request.method === 'POST' && path === '/api/admin/zovocard/status')
+    || (request.method === 'POST' && path === '/api/account-status')
+    || (request.method === 'POST' && path === '/api/dc-cards/verify')
     || (request.method === 'GET' && /^\/api\/admin\/(fivesim|resend|recharge)\/status$/.test(path))
   if (expensive && !(await env.EXPENSIVE_LIMITER.limit({ key: source })).success) {
     return json({ error: '刷新过于频繁，请一分钟后重试。' }, 429, { 'Retry-After': '60' })

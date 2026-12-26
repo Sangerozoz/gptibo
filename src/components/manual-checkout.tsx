@@ -33,7 +33,7 @@ export function ManualCheckout({ order, open, onUpdated, onOrderUpdated, onOrder
   const claimUrl = gmail ? null : membershipClaimUrl(order.delivery?.value)
   const emailDelivery = Boolean(order.delivery)
   const automatic = Boolean(order.delivery?.automatic)
-  const paused = order.redemptionBlocked || order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100)
+  const paused = order.redemptionBlocked || order.refundHold || (order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100))
   const expired = payment !== null && payment.expiresAt <= Date.now()
   const qr = !paused && !expired && order.status === 'pending' && payment?.status === 'pending' ? payment.qr : null
   useEffect(() => {

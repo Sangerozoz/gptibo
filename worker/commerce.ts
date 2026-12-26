@@ -1,7 +1,9 @@
 import { reserve, cardAction, cardOnly } from './redeem.ts'
+import { dcReserve, dcAction, dcPrecheck, dcSummary, dcCheck } from './dc.ts'
+import { availableCard as availableDcCard, dcCards, dcPayment, dcPlanRoute, isDcPlan } from './dc-cards.ts'
 import { singleTest, checkRetry } from './single-test.ts'
 import { quoteSettings, smsQuote } from './sms-quote.ts'
-import { activationReceipt, channels, fiveAdmin, fiveConfigured } from "./channels.ts"
+import { activationReceipt, activeZovoEnv, channels, fiveAdmin, fiveConfigured, zovoAdmin, zovoConfigured } from "./channels.ts"
 import { availableCard, revokedCardSql, smsCards } from './sms-cards.ts'
 import { riskAdmin, checkDemoBudget } from './procurement-risk.ts'
 import { resendConfigured, resendStatus } from './resend-status.ts'
@@ -41,13 +43,18 @@ import { adminGmailOrder, confirmGmailNotPurchased, fulfillGmail, gmailCheckoutE
 type Plan = { gb_cents?: number; mx_cents?: number; delivery_instructions: string; partner_enabled: number; display_label: string; id: string; product_id: string; name: string; price_cents: number; enabled: number; renewal_only: number; version: number }
 type OrderPartnerSource = { id: string; slug: string; name: string; email: string; wechat: string; qq: string }
 const statuses: Status[] = ['pending', 'session', 'processing', 'success', 'failed', 'cancelled']
-const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsClaimUntil: o.demo_claim_until ?? undefined, smsPhone: o.sms_phone ?? undefined, version: o.version })
+const publicOrder = (o: Order) => ({ purchaseNote: o.purchase_note ?? '', isTest: Boolean(o.is_test), customerEmail: o.customer_email, refundedCents: o.refunded_cents, refundHold: Boolean(o.refund_hold), redemptionBlocked: Boolean(o.redemption_blocked), id: o.id, plan: o.plan, planName: o.plan_name, partnerName: o.partner_name ?? undefined, price: isDcPlan(o.plan) || o.plan === 'codex-sms-once' || o.plan.startsWith('gemini-') ? 0 : o.price_cents / 100, mode: o.mode, paymentStatus: o.payment_status, status: o.status, createdAt: o.created_at, updatedAt: o.updated_at, startedAt: o.started_at ?? undefined, smsClaimUntil: o.demo_claim_until ?? undefined, smsPhone: o.sms_phone ?? undefined, version: o.version })
 type AdminOrder = Order & { settlement_status: 'pending' | 'paid' | null }
 const adminOrder = async (env: Env, o: AdminOrder) => ({ ...(await customerOrder(env, o)), platformStatus: await platformOrderStatus(env, o), settlementStatus: o.settlement_status })
 const plans = async (env: Env) => (await env.INTEREST_DB.prepare('SELECT * FROM catalog_plans ORDER BY rowid').all<Plan>()).results
 const customerOrder = async (env: Env, o: Order, contacts = new Map<string, Promise<SupportContactsSettings>>(), syncError = false) => {
   if(o.card_phase)return {...publicOrder(o),cardPhase:o.card_phase,swapsLeft:o.demo_left,swapAt:o.demo_next,swapUntil:o.created_at+600000,cardCode:o.card_code??undefined,
     smsCountry:o.demo_country,smsCardStatus:o.card_phase==='used'?'used':o.card_phase==='returned'?'returned':'locked'}
+  if(isDcPlan(o.plan)){
+    const dc = await dcSummary(env, o)
+    return {...publicOrder(o),directRecharge:true,dcPlan:dcPlanRoute(o.plan).tier,
+      payment:dcPayment(o.plan),fulfillment:dc,supportContacts:(await supportContactsSettings(env, o.partner_id ?? 'platform')).contacts}
+  }
   o = await expireRechargeOrder(env, o)
   const owner = o.partner_id ?? 'platform'
   const settings = contacts.get(owner) ?? supportContactsSettings(env, owner)
@@ -98,6 +105,10 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
         if (!localRisk && !cards) throw new ApiError('功能未开放。',404)
         return await smsCards(request,env)
       }
+      if (path === '/api/admin/dc-cards') {
+        if (!localRisk && !cards) throw new ApiError('功能未开放。',404)
+        return await dcCards(request,env)
+      }
       if (path === '/api/admin/procurement-risk') {
         if (!localSettings) throw new ApiError('功能未开放。',404)
         return await riskAdmin(request,env)
@@ -139,11 +150,16 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       // Storefront prices are configured retail prices, independent of supplier latency.
       const trialClosed = smsDemoClosed && Boolean(await env.INTEREST_DB.prepare("SELECT 1 FROM local_single_test WHERE phase='ended'").first())
       if(cards){
-        const offers=(catalog.plans as Plan[]).map(p=>({...p,cardOnly:p.id==='codex-sms-once',enabled:!partner&&p.enabled&&p.id==='codex-sms-once'?1:0}))
+        const offers=(catalog.plans as Plan[]).filter(p=>p.id!=='zc-gpt-go').map(p=>({...p,
+          price_cents:isDcPlan(p.id)||p.id==='codex-sms-once'||p.id.startsWith('gemini-')?0:p.price_cents,
+          cardOnly:p.id==='codex-sms-once'||isDcPlan(p.id),
+          directRecharge:isDcPlan(p.id),
+          enabled:!partner&&p.enabled&&(p.id==='codex-sms-once'||isDcPlan(p.id))?1:0}))
         return json({...catalog,...(partner?{}:await publicDirectStore(env)),supportContacts:support.contacts,plans:offers,
           mode:'live',checkoutEnabled:!partner,testingEnabled:false,partnerModeEnabled:false})
       }
-      const offers = (catalog.plans as Plan[]).map(plan => ({ ...plan,
+      const offers = (catalog.plans as Plan[]).filter(p => p.id !== 'zc-gpt-go').map(plan => ({ ...plan,
+        ...(isDcPlan(plan.id) || plan.id.startsWith('gemini-') ? { price_cents: 0 } : {}),
         ...(plan.id === 'codex-sms-once' && smsPrices ? { smsPrices, smsRules, price_cents: Math.min(smsPrices.GB, smsPrices.MX) } : {}),
         ...(smsDemoClosed && plan.id==='codex-sms-once'?{singleTest:true,trialClosed}:{}),
         enabled: plan.enabled && !(smsDemoClosed && plan.id==='codex-sms-once' && (partner || live)) && (
@@ -156,7 +172,43 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       return json({ok:true})
     }
     if (path === '/api/orders/verification' && method === 'GET') return json({ enabled: false })
-    if (path === '/api/orders/client' && method === 'POST') {
+    if (path === '/api/dc-cards/verify' && method === 'POST') {
+    const ipHash = await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
+    const now = Date.now()
+    const failKey = `dc-verify-fail:${ipHash}`
+    const burstKey = `dc-verify-burst:${ipHash}`
+    const locked = await env.INTEREST_DB.prepare(
+      'SELECT attempts,reset_at FROM admin_login_limits WHERE key=? AND reset_at>?',
+    ).bind(failKey, now).first<{ attempts: number; reset_at: number }>()
+    if (locked && locked.attempts >= 5) {
+      const minutes = Math.max(1, Math.ceil((locked.reset_at - now) / 60000))
+      throw new ApiError(`卡密验证失败次数过多，请在 ${minutes} 分钟后重试。`, 429)
+    }
+    const burst = await env.INTEREST_DB.prepare(
+      'INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END RETURNING attempts,reset_at',
+    ).bind(burstKey, now + 5 * 60000, now, now).first<{ attempts: number; reset_at: number }>()
+    if (burst && burst.attempts > 10) {
+      const minutes = Math.max(1, Math.ceil((burst.reset_at - now) / 60000))
+      throw new ApiError(`验证过于频繁，请在 ${minutes} 分钟后重试。`, 429)
+    }
+    const data = await body(request)
+    let card: { id: string; plan: string; suffix: string }
+    try {
+      card = await availableDcCard(env, data.code)
+    } catch (err) {
+      await env.INTEREST_DB.prepare(
+        'INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END',
+      ).bind(failKey, now + 15 * 60000, now, now).run()
+      throw err
+    }
+    const plan = await env.INTEREST_DB.prepare(
+      'SELECT p.id,p.name,p.enabled,d.listed FROM catalog_plans p JOIN direct_products d ON d.id=p.product_id WHERE p.id=?',
+    ).bind(card.plan).first<{ id: string; name: string; enabled: number; listed: number }>()
+    if (!plan || !plan.enabled || !plan.listed) throw new ApiError('该卡密对应的套餐暂未开放兑换。', 409)
+    await env.INTEREST_DB.prepare('DELETE FROM admin_login_limits WHERE key=?').bind(failKey).run()
+    return json({ ok: true, plan: plan.id, planName: plan.name })
+  }
+  if (path === '/api/orders/client' && method === 'POST') {
       await body(request)
       const token = readCookie(request, 'buyer') ?? randomToken()
       return json({ ok: true }, 200, { 'Set-Cookie': cookie(request, 'buyer', token, 365 * 86400) })
@@ -190,8 +242,36 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       const rateKey = 'orders:' + await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
       if (!(await env.INTEREST_LIMITER.limit({ key: rateKey })).success) throw new ApiError('创建订单较频繁，请稍后再试。', 429)
       if (typeof data.plan !== 'string' || typeof data.key !== 'string' || !/^[a-f0-9-]{36}$/.test(data.key)) throw new ApiError('商品或请求编号无效。')
+      if (isDcPlan(data.plan)) {
+        if (data.partner) throw new ApiError('卡密兑换不支持代理下单。', 409)
+        if (typeof data.cdk !== 'string') throw new ApiError('请提供卡密。', 409)
+        const ipHash = await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
+        const failKey = `dc-verify-fail:${ipHash}`
+        const now = Date.now()
+        const locked = await env.INTEREST_DB.prepare(
+          'SELECT attempts,reset_at FROM admin_login_limits WHERE key=? AND reset_at>?',
+        ).bind(failKey, now).first<{ attempts: number; reset_at: number }>()
+        if (locked && locked.attempts >= 5) {
+          const minutes = Math.max(1, Math.ceil((locked.reset_at - now) / 60000))
+          throw new ApiError(`卡密验证失败次数过多，请在 ${minutes} 分钟后重试。`, 429)
+        }
+        try {
+          const order = await dcReserve(env, ownerHash, emailValue(data.email), data.key, data.cdk)
+          await env.INTEREST_DB.prepare('DELETE FROM admin_login_limits WHERE key=?').bind(failKey).run()
+          return json({ order: await customerOrder(env, order) })
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409 && /卡密/.test(err.message)) {
+            await env.INTEREST_DB.prepare(
+              'INSERT INTO admin_login_limits(key,attempts,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END',
+            ).bind(failKey, now + 15 * 60000, now, now).run()
+          }
+          throw err
+        }
+      }
       if(cards){
-        if(data.plan!=='codex-sms-once'||data.partner||typeof data.cdk!=='string')throw new ApiError('当前仅开放接码卡密兑换。',409)
+        if(data.partner)throw new ApiError('卡密兑换不支持代理下单。',409)
+        if(typeof data.cdk!=='string')throw new ApiError('请提供卡密。',409)
+        if(data.plan!=='codex-sms-once')throw new ApiError('当前仅开放接码与直充卡密兑换。',409)
         let order=await reserve(env,ownerHash,emailValue(data.email),data.key,data.cdk,data.takeNumber===true)
         if(data.takeNumber===true && order.card_phase==='ready'){
           try{order=await cardAction(env,order,'acquire-phone')}
@@ -283,9 +363,23 @@ export async function commerce(request: Request, env: Env): Promise<Response> {
       if (xgift && (await xgiftSummary(env, created))?.username !== xgift.username) throw new ApiError('请求编号已绑定其他接收账号。', 409)
       return json({ order: await customerOrder(env, created) }, 201)
     }
-    const match = path.match(/^\/api\/orders\/([A-Z0-9-]+)(\/demo-actions|\/card-actions|\/refunds|\/payment|\/fulfillment)?$/)
+    const match = path.match(/^\/api\/orders\/([A-Z0-9-]+)(\/demo-actions|\/card-actions|\/dc-actions|\/dc-precheck|\/refunds|\/payment|\/fulfillment)?$/)
     if (match) {
       let o = await getOrder(env, match[1], ownerHash, recoveredEmail)
+      if(isDcPlan(o.plan)){
+        if(!match[2]&&method==='GET'){
+          o=await dcCheck(env,o)
+          return json({order:await customerOrder(env,o)})
+        }
+        if(match[2]==='/dc-precheck'&&method==='POST')
+          return json(await dcPrecheck(env,o,await body(request,65536)))
+        if(match[2]==='/dc-actions'&&method==='POST'){
+          const data=await body(request,65536)
+          if(o.redemption_blocked||o.refund_hold||o.refunded_cents>=o.price_cents)throw new ApiError('订单正在售后，不能继续直充。',409)
+          return json({order:await customerOrder(env,await dcAction(env,o,String(data.action),data))})
+        }
+        throw new ApiError('直充订单不支持此操作。',409)
+      }
       if(o.card_phase){
         if(!match[2]&&method==='GET')return json({order:await customerOrder(env,o)})
         if(match[2]!=='/card-actions'||method!=='POST')throw new ApiError('卡密订单不支持此操作。',409)
@@ -397,6 +491,7 @@ async function admin(request: Request, env: Env, url: URL): Promise<Response> {
     return json({ configured: true, connected: true })
   }
   if (path === '/api/admin/fivesim/status' && (method === 'GET' || method === 'POST')) return fiveAdmin(request, env)
+  if (path === '/api/admin/zovocard/status' && (method === 'GET' || method === 'POST')) return zovoAdmin(request, env)
   if (path === '/api/admin/payments/reconcile' && method === 'POST') { await body(request); return json(await reconcilePayments(env)) }
   if (path === '/api/admin/recharge/reconcile' && method === 'POST') { await body(request); return json(await reconcileRecharge(env)) }
   if (path === '/api/admin/overview' && method === 'GET') {
@@ -405,7 +500,7 @@ async function admin(request: Request, env: Env, url: URL): Promise<Response> {
     const stats = await db.prepare("SELECT COUNT(*) total, SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending, SUM(CASE WHEN status IN ('session','processing','failed') AND refunded_cents<price_cents THEN 1 ELSE 0 END) active, SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) completed, COALESCE(SUM(CASE WHEN mode='demo' AND payment_status='simulated' THEN price_cents ELSE 0 END),0) demo_amount, COALESCE(SUM(CASE WHEN mode='live' AND payment_status='paid' THEN price_cents-MAX(refunded_cents,COALESCE((SELECT t.refunded_cents FROM recharge_orders t WHERE t.order_id=orders.id),0)) ELSE 0 END),0) paid_amount, COALESCE(SUM(CASE WHEN mode='live' THEN MAX(refunded_cents,COALESCE((SELECT t.refunded_cents FROM recharge_orders t WHERE t.order_id=orders.id),0)) ELSE 0 END),0) refund_amount FROM orders WHERE is_test=0").first()
     const interest = await db.prepare('SELECT COUNT(*) total FROM launch_interest').first()
     const recent = (await db.prepare('SELECT orders.*, (SELECT status FROM partner_payouts WHERE id=orders.payout_id) settlement_status FROM orders WHERE is_test=0 ORDER BY created_at DESC LIMIT 6').all<AdminOrder>()).results
-    return json({ stats, interest, recent: await Promise.all(recent.map(o => adminOrder(env, o))), integrations: { alipay: alipayConfigured(env), supplier: supplierConfigured(env), supplierCheckout: supplierCheckoutEnabled(env), resend: resendConfigured(env), fivesim: await fiveConfigured(env) }, mode: supplierCheckoutEnabled(env) ? 'live' : 'demo' })
+    return json({ stats, interest, recent: await Promise.all(recent.map(o => adminOrder(env, o))), integrations: { alipay: alipayConfigured(env), supplier: supplierConfigured(env), supplierCheckout: supplierCheckoutEnabled(env), resend: resendConfigured(env), fivesim: await fiveConfigured(env), zovocard: await zovoConfigured(env), zovocardEnv: await activeZovoEnv(env) }, mode: supplierCheckoutEnabled(env) ? 'live' : 'demo' })
   }
   if (path === '/api/admin/orders' && method === 'GET') {
     await settleDue(env)

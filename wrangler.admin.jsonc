@@ -9,6 +9,10 @@
   "preview_urls": false,
   "vars": {
     "PUBLIC_SITE_ORIGIN": "https://opensun-admin.sangerxo.workers.dev",
+    "SMS_CARD_ONLY": "true",
+    "SMS_MAX_PRICE": "0.5",
+    "SMS_DAILY_LIMIT": "10",
+    "SMS_DEMO_DISABLED": "true",
     "ORDER_TESTING_ENABLED": "false",
     "PARTNER_MODE_ENABLED": "false",
     "EMAIL_PRODUCTS_ENABLED": "false",
@@ -17,7 +21,8 @@
     "PAYMENT_TEST_ENABLED": "false",
     "RECHARGE_CHECKOUT_ENABLED": "false",
     "ACCOUNT_SUPPLIER_CHECKOUT_ENABLED": "false",
-    "DELIVERY_SUPPLIER_CHECKOUT_ENABLED": "false"
+    "DELIVERY_SUPPLIER_CHECKOUT_ENABLED": "false",
+    "ZOVO_ENV": "production"
   },
   "main": "worker/admin-production.ts",
   "d1_databases": [

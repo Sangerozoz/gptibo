@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, ExternalLink, LoaderCircle, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -10,31 +10,102 @@ import { RechargeSuccessContacts } from './recharge-success-contacts'
 import type { SupportContacts } from '../../shared/support-contacts'
 import { AsyncButton, RequestNotice } from './payment-feedback'
 import { checkoutSession } from '@/lib/checkout-session'
-import { SessionAccountCard, type SessionPrecheck } from './session-precheck'
+import { SessionAccountCard, type AccountSubscriptionStatus, type SessionPrecheck } from './session-precheck'
 import { RECHARGE_STAGES, rechargeStage } from '../../shared/recharge-progress'
 import '@/styles/live-checkout.css'
 
 type SessionFormProps = {
   session: string; confirmed: boolean; touched: boolean; busy?: '' | 'query' | 'check' | 'submit'
   precheckRequired?: boolean; precheck?: SessionPrecheck | null
-  retryMode?: 'session' | 'access_token' | null; retryKey?: string | null; failed?: boolean
+  retryMode?: 'session' | 'access_token' | 'cookie' | null; retryKey?: string | null; failed?: boolean
+  /** Which account the credential belongs to. Drives the label and help text. */
+  account?: 'chatgpt' | 'grok'
+  /** Optional fallback check when /api/account-status is blocked upstream. */
+  onFallbackInspect?: (credential: { mode: 'session'; session: string }, signal: AbortSignal) => Promise<AccountSubscriptionStatus>
   onSessionChange: (value: string) => void; onConfirmChange: (value: boolean) => void
   onTouch: () => void; onSubmit: () => void
 }
 
 // Shared by the actual order and the isolated walkthrough, with no API side effects.
-export function LiveSessionForm({ session, confirmed, touched, busy = '', precheckRequired, precheck = null, retryMode = null, retryKey, failed, onSessionChange, onConfirmChange, onTouch, onSubmit }: SessionFormProps) {
-  const input = checkoutSession(session, retryMode)
+export function LiveSessionForm({ session, confirmed, touched, busy = '', precheckRequired, precheck = null, retryMode = null, retryKey, failed, account = 'chatgpt', onFallbackInspect, onSessionChange, onConfirmChange, onTouch, onSubmit }: SessionFormProps) {
+  const input = checkoutSession(session, retryMode, account === 'grok' ? 'cookie' : undefined)
+  const isGrok = account === 'grok'
   // Submission clears the sensitive draft immediately; keep only its display email.
   const [lastEmail, setLastEmail] = useState(input.email)
   if (busy !== 'submit' && !['eligible', 'deferred'].includes(precheck?.state ?? '') && input.email !== lastEmail) setLastEmail(input.email)
   const displayEmail = input.email || (busy === 'submit' || ['eligible', 'deferred'].includes(precheck?.state ?? '') ? lastEmail : null)
+  const [inspectNonce, setInspectNonce] = useState(0)
+  const [fetchedStatus, setFetchedStatus] = useState<{ key: string; status: AccountSubscriptionStatus } | null>(null)
+  const sessionCredential = input.credential && (input.credential.mode === 'session' || input.credential.mode === 'cookie') ? input.credential.session : ''
+  const inspectToken = isGrok ? sessionCredential : input.accessToken
+  const inspectKey = inspectToken ? `${inspectToken}:${inspectNonce}` : ''
+  useEffect(() => {
+    if (input.isDemo || !inspectToken || !inspectKey) return
+    const key = inspectKey
+    const controller = new AbortController()
+    const runInspect = async () => {
+      if (isGrok) {
+        if (!onFallbackInspect || !sessionCredential) {
+          setFetchedStatus({ key, status: { state: 'unknown' } })
+          return
+        }
+        const grokStatus = await onFallbackInspect({ mode: 'session', session: sessionCredential }, controller.signal).catch(() => null)
+        if (!controller.signal.aborted) {
+          setFetchedStatus({ key, status: grokStatus ?? { state: 'unknown' } })
+        }
+        return
+      }
+      // When direct-recharge preflight is available, run it in parallel with
+      // /api/account-status so we don't stall waiting for a blocked upstream.
+      const accountPromise: Promise<AccountSubscriptionStatus | null> = fetch('/api/account-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: inspectToken }),
+        signal: controller.signal,
+      }).then(async res => {
+        if (controller.signal.aborted) return null
+        if (res.status === 401) return { state: 'session_expired' as const }
+        if (!res.ok) return null
+        const data = await res.json() as {
+          answer?: string
+          plan?: { kind?: string }
+          billing?: { until?: string | null }
+        }
+        const until = data.billing?.until ?? null
+        const untilMs = until ? Date.parse(until) : NaN
+        const isActive = data.answer === 'subscribed' || (data.plan?.kind === 'paid' && (!Number.isFinite(untilMs) || untilMs > Date.now()))
+        return isActive ? { state: 'active' as const, until } : { state: 'expired' as const }
+      }).catch(() => null)
+
+      const fallbackPromise: Promise<AccountSubscriptionStatus | null> = onFallbackInspect && sessionCredential
+        ? onFallbackInspect({ mode: 'session', session: sessionCredential }, controller.signal).catch(() => null)
+        : Promise.resolve(null)
+
+      const [primary, fallback] = await Promise.all([accountPromise, fallbackPromise])
+      if (controller.signal.aborted) return
+      const chosen = primary ?? fallback ?? { state: 'unknown' as const }
+      setFetchedStatus({ key, status: chosen })
+    }
+    void runInspect()
+    return () => controller.abort()
+  }, [isGrok, input.isDemo, inspectToken, inspectKey, sessionCredential, onFallbackInspect])
+  const accountStatus: AccountSubscriptionStatus | null = input.isDemo
+    ? { state: 'expired' }
+    : !inspectToken
+      ? null
+      : fetchedStatus?.key === inspectKey
+        ? fetchedStatus.status
+        : { state: 'checking' }
+  const inspecting = accountStatus?.state === 'checking'
   return <form onSubmit={e => { e.preventDefault(); onSubmit() }} className="live-session-form">
-          <div className="live-session-heading"><Label htmlFor="live-session">ChatGPT Session <LockKeyhole size={14} /></Label><a href="https://chatgpt.com/api/auth/session" target="_blank" rel="noopener noreferrer">获取 Session <ExternalLink size={12} /></a></div>
-          <p className="live-session-hint" id="live-session-hint">在已登录的 ChatGPT 中打开获取入口，复制完整 JSON。</p>
-          <Textarea id="live-session" value={session} onChange={e => onSessionChange(e.target.value)} onBlur={onTouch} rows={4} maxLength={32000} autoComplete="off" autoCorrect="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={touched && Boolean(input.problem)} aria-describedby="live-session-hint live-session-validation" placeholder="在这里粘贴完整 Session JSON" />
-          <div className="live-session-validation" id="live-session-validation">{touched && input.problem ? <p role="alert"><TriangleAlert size={12} />{input.problem}</p> : <p><LockKeyhole size={12} />资料将加密留存，仅用于本订单充值及失败补发。</p>}</div>
-          <SessionAccountCard email={displayEmail} phase={precheckRequired && busy === 'check' ? 'checking' : busy === 'submit' ? 'submitting' : 'idle'} result={precheckRequired ? precheck : null} />
+          <div className="live-session-heading"><Label htmlFor="live-session">{isGrok ? 'Grok 账号授权' : 'ChatGPT Session'} <LockKeyhole size={14} /></Label><a href={isGrok ? 'https://grok.com' : 'https://chatgpt.com/api/auth/session'} target="_blank" rel="noopener noreferrer">{isGrok ? '打开 grok.com' : '获取 Session'} <ExternalLink size={12} /></a></div>
+          <p className="live-session-hint" id="live-session-hint">{isGrok ? '在已登录的 grok.com 按 F12 → Application → Cookies → 复制 sso 的值（eyJ0eXAi… 开头，cf_clearance 和 x-userid 不用给）。' : '在已登录的 ChatGPT 中打开获取入口，复制完整 JSON。'}</p>
+          <Textarea id="live-session" value={session} onChange={e => onSessionChange(e.target.value)} onBlur={onTouch} rows={4} maxLength={65536} autoComplete="off" autoCorrect="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={touched && Boolean(input.problem)} aria-describedby="live-session-hint live-session-validation" placeholder={isGrok ? '贴 grok.com 的 sso cookie 值（eyJ0eXAi… 开头）' : '在这里粘贴完整 Session JSON'} />
+          <div className="live-session-validation" id="live-session-validation">
+            {touched && input.problem ? <p role="alert"><TriangleAlert size={12} />{input.problem}</p> : <p><LockKeyhole size={12} />资料将加密留存，仅用于本订单充值及失败补发。</p>}
+            {inspectToken && !input.isDemo && <Button type="button" variant="outline" size="sm" className="mt-2 h-7 px-2.5 text-xs" disabled={Boolean(busy) || inspecting} onClick={() => setInspectNonce(n => n + 1)}>{inspecting ? <><LoaderCircle size={12} className="processing-spinner" />正在检测账号…</> : '重新检测账号'}</Button>}
+          </div>
+          <SessionAccountCard email={displayEmail} accountStatus={accountStatus} phase={precheckRequired && busy === 'check' ? 'checking' : busy === 'submit' ? 'submitting' : 'idle'} result={precheckRequired ? precheck : null} />
           <Field orientation="horizontal" className="live-account-confirmation" data-disabled={Boolean(busy) || !input.credential}>
             <Checkbox id="live-account-confirmation" checked={confirmed} onCheckedChange={onConfirmChange} disabled={Boolean(busy) || !input.credential} />
             <FieldLabel htmlFor="live-account-confirmation">我已核对账号，并授权本次充值</FieldLabel>

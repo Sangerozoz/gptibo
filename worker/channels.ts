@@ -5,8 +5,11 @@ import {
   fivesimCancel,
   fivesimProfile,
 } from './fivesim/client.ts'
+import { balance as zovoBalance, plans as zovoPlans, zovoAuth, zovoAuthWithKey } from './zovocard/client.ts'
 
 const five = 'https://5sim.net/v1'
+const zovoSandbox = 'https://sandbox.zovocard.com/openapi/v1'
+const zovoProduction = 'https://zovocard.com/openapi/v1'
 const enc = new TextEncoder()
 type Channel = { id: string; name: string; base: string; ciphertext: string }
 
@@ -17,6 +20,8 @@ function bases(env: Env) {
   return [
     ...new Set([
       five,
+      zovoSandbox,
+      zovoProduction,
       ...extra.filter((s) =>
         /^https:\/\/[\w.-]+\.[a-z]{2,}(\/[\w-]+)*$/.test(s),
       ),
@@ -198,10 +203,13 @@ export async function channels(request: Request, env: Env) {
   }
   const token = await box.open(row.ciphertext)
   const sim = row.base === five
+  const zovo = row.base === zovoSandbox || row.base === zovoProduction
   if (action === 'test' || action === 'balance') {
     const balance = sim
       ? (await fivesimProfile({ ...env, FIVESIM_API_TOKEN: token })).balance
-      : amount((await read(row.base, '/me', token)).wallet_balance)
+      : zovo
+        ? await zovoBalance(await zovoAuth(env, row.id))
+        : amount((await read(row.base, '/me', token)).wallet_balance)
     return json(action === 'test' ? { connected: true } : { balance })
   }
   if (action !== 'products') throw new ApiError('只支持只读查询。')
@@ -217,6 +225,33 @@ export async function channels(request: Request, env: Env) {
           return product(name, code, quote.cost, quote.count)
         }),
     )
+    return json({ products })
+  }
+  if (zovo) {
+    const auth = await zovoAuth(env, row.id)
+    const [gpt, grok, claude] = await Promise.allSettled([
+      zovoPlans(auth, 'gpt'),
+      zovoPlans(auth, 'grok'),
+      zovoPlans(auth, 'claude'),
+    ])
+    if (gpt.status === 'rejected' && grok.status === 'rejected' && claude.status === 'rejected')
+      throw gpt.reason
+    const mapPlans = (prefix: string, label: string, list: Awaited<ReturnType<typeof zovoPlans>>) =>
+      list.map(p =>
+        product(
+          `${label} · ${p.key}`,
+          p.acc_plan_key || `${prefix}:${p.key}`,
+          typeof p.checkout_amount_minor === 'number' && p.checkout_amount_minor >= 0
+            ? p.checkout_amount_minor / 100
+            : 0,
+          p.purchasable === false ? 0 : 1,
+        ),
+      )
+    const products = [
+      ...(gpt.status === 'fulfilled' ? mapPlans('gpt', 'ChatGPT', gpt.value) : []),
+      ...(grok.status === 'fulfilled' ? mapPlans('grok', 'Grok', grok.value) : []),
+      ...(claude.status === 'fulfilled' ? mapPlans('claude', 'Claude', claude.value) : []),
+    ]
     return json({ products })
   }
   const { services } = await read(row.base, '/products', token)
@@ -335,6 +370,18 @@ export async function activationReceipt(request: Request, env: Env) {
   })
 }
 
+// Decrypt the API key of any whitelisted channel. Reused by the ZovoCard
+// direct-recharge client so its secret lives in api_channels, encrypted with
+// CHANNEL_MASTER_KEY, never in a wrangler config or source file.
+export async function channelSecret(env: Env, channelId: string, base: string) {
+  if (!bases(env).includes(base)) throw new ApiError('渠道地址不在允许列表。', 403)
+  const row = await env.INTEREST_DB.prepare(
+    'SELECT ciphertext FROM api_channels WHERE id=? AND base=?',
+  ).bind(channelId, base).first<Pick<Channel, 'ciphertext'>>()
+  if (!row) throw new ApiError('渠道不存在。', 404)
+  return (await vault(env, channelId, base)).open(row.ciphertext)
+}
+
 export async function singleTestAuth(env: Env, channelId: string) {
   const row = await env.INTEREST_DB.prepare(
     'SELECT * FROM api_channels WHERE id=? AND base=?',
@@ -396,4 +443,192 @@ export async function fiveAdmin(request: Request, env: Env) {
     if (!saved) throw new ApiError('未保存，请检查进行中或待核对的接码订单及渠道配置，刷新后重试。', 409)
   }
   return json({ connected: true, balance, saved: action === 'save' })
+}
+
+export type ZovoMode = 'sandbox' | 'production'
+type ZovoSettingsRow = {
+  env: ZovoMode
+  sandbox_card_id: string | null
+  production_card_id: string | null
+}
+
+const zovoBaseOf = (mode: ZovoMode) =>
+  mode === 'production' ? zovoProduction : zovoSandbox
+
+async function readZovoSettings(env: Env): Promise<ZovoSettingsRow | null> {
+  try {
+    return await env.INTEREST_DB.prepare(
+      'SELECT env,sandbox_card_id,production_card_id FROM zovocard_settings WHERE id=1',
+    ).first<ZovoSettingsRow>()
+  } catch {
+    return null
+  }
+}
+
+export async function activeZovoEnv(env: Env): Promise<ZovoMode> {
+  const row = await readZovoSettings(env)
+  if (row?.env === 'production' || row?.env === 'sandbox') return row.env
+  return env.ZOVO_ENV === 'production' ? 'production' : 'sandbox'
+}
+
+export async function activeZovoCardId(env: Env, mode?: ZovoMode): Promise<string> {
+  const target = mode ?? (await activeZovoEnv(env))
+  const row = await readZovoSettings(env)
+  const stored = target === 'production' ? row?.production_card_id : row?.sandbox_card_id
+  if (stored?.trim()) return stored.trim()
+  return typeof env.ZOVO_CARD_ID === 'string' ? env.ZOVO_CARD_ID.trim() : ''
+}
+
+function validCardId(raw: string) {
+  return (/^[1-9]\d*$/.test(raw) && Number(raw) > 0) || /^[A-Za-z][A-Za-z0-9_-]{3,63}$/.test(raw)
+}
+
+async function zovoChannelFor(env: Env, mode: ZovoMode) {
+  const base = zovoBaseOf(mode)
+  const { results } = await env.INTEREST_DB.prepare(
+    'SELECT id,ciphertext FROM api_channels WHERE base=? LIMIT 2',
+  ).bind(base).all<Pick<Channel, 'id' | 'ciphertext'>>()
+  if (results.length > 1) throw new ApiError('存在多个 ZovoCard 渠道，请先核对。', 409)
+  return results[0]
+}
+
+export async function zovoConfigured(env: Env) {
+  try {
+    const mode = await activeZovoEnv(env)
+    return Boolean(await zovoChannelFor(env, mode))
+  } catch {
+    return null
+  }
+}
+
+export async function zovoAdmin(request: Request, env: Env) {
+  const db = env.INTEREST_DB
+  const activeEnv = await activeZovoEnv(env)
+  const settings = await readZovoSettings(env)
+  const [sandboxRow, prodRow] = await Promise.all([
+    zovoChannelFor(env, 'sandbox').catch(() => undefined),
+    zovoChannelFor(env, 'production').catch(() => undefined),
+  ])
+  const envState = {
+    activeEnv,
+    sandboxConfigured: Boolean(sandboxRow),
+    productionConfigured: Boolean(prodRow),
+    sandboxCardId: settings?.sandbox_card_id ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+    productionCardId: settings?.production_card_id ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+  }
+
+  if (request.method === 'GET') {
+    const modeParam = new URL(request.url).searchParams.get('env')
+    const mode: ZovoMode = modeParam === 'production' || modeParam === 'sandbox' ? modeParam : activeEnv
+    const row = mode === 'production' ? prodRow : sandboxRow
+    const base = zovoBaseOf(mode)
+    if (!row) return json({ configured: false, connected: false, env: mode, ...envState })
+    const balance = await zovoBalance(await zovoAuth(env, row.id, base))
+    return json({ configured: true, connected: true, balance, env: mode, ...envState })
+  }
+
+  const input = await body(request, 8192)
+  const action = input.action
+  const targetMode: ZovoMode = input.env === 'production' || input.env === 'sandbox' ? input.env : activeEnv
+  const targetBase = zovoBaseOf(targetMode)
+  const targetRow = targetMode === 'production' ? prodRow : sandboxRow
+
+  if (action === 'products') {
+    if (!targetRow) throw new ApiError(`请先配置 ZovoCard ${targetMode === 'production' ? '生产' : '沙盒'} API 密钥。`, 409)
+    const auth = await zovoAuth(env, targetRow.id, targetBase)
+    const [gpt, grok, claude] = await Promise.allSettled([
+      zovoPlans(auth, 'gpt'),
+      zovoPlans(auth, 'grok'),
+      zovoPlans(auth, 'claude'),
+    ])
+    if (gpt.status === 'rejected' && grok.status === 'rejected' && claude.status === 'rejected')
+      throw gpt.reason
+    const mapPlans = (prefix: string, label: string, list: Awaited<ReturnType<typeof zovoPlans>>) =>
+      list.map(p =>
+        product(
+          `${label} · ${p.key}`,
+          p.acc_plan_key || `${prefix}:${p.key}`,
+          typeof p.checkout_amount_minor === 'number' && p.checkout_amount_minor >= 0
+            ? p.checkout_amount_minor / 100
+            : 0,
+          p.purchasable === false ? 0 : 1,
+        ),
+      )
+    const products = [
+      ...(gpt.status === 'fulfilled' ? mapPlans('gpt', 'ChatGPT', gpt.value) : []),
+      ...(grok.status === 'fulfilled' ? mapPlans('grok', 'Grok', grok.value) : []),
+      ...(claude.status === 'fulfilled' ? mapPlans('claude', 'Claude', claude.value) : []),
+    ]
+    return json({ products, env: targetMode, ...envState })
+  }
+
+  if (action === 'switch-env') {
+    if (input.env !== 'sandbox' && input.env !== 'production')
+      throw new ApiError('请选择有效的环境（沙盒或生产）。')
+    if (!targetRow)
+      throw new ApiError(`尚未配置${targetMode === 'production' ? '生产' : '沙盒'} API 密钥，请先配置并测试通过后再切换。`, 409)
+    const inFlight = await db.prepare("SELECT 1 FROM dc_orders WHERE phase IN ('submitting','running','review') LIMIT 1").first()
+    if (inFlight)
+      throw new ApiError('当前存在进行中或待核对的直充订单，暂不可切换环境。', 409)
+    const now = Date.now()
+    await db.prepare(
+      `INSERT INTO zovocard_settings(id,env,sandbox_card_id,production_card_id,updated_at)
+       VALUES(1,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET env=excluded.env,updated_at=excluded.updated_at`,
+    ).bind(targetMode, settings?.sandbox_card_id ?? null, settings?.production_card_id ?? null, now).run()
+    await db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) VALUES(?,?,?,?,?)')
+      .bind(crypto.randomUUID(), 'zovocard-switch-env', targetMode, `切换直充环境为 ${targetMode}`, now).run()
+    return json({ ok: true, ...envState, activeEnv: targetMode })
+  }
+
+  if (action === 'save-card') {
+    const rawCard = typeof input.cardId === 'string' ? input.cardId.trim() : ''
+    if (rawCard && !validCardId(rawCard))
+      throw new ApiError('卡片 ID 格式无效，请填写正整数或 vm_card_id（如 vc_...）。')
+    const now = Date.now()
+    const nextSandbox = targetMode === 'sandbox' ? (rawCard || null) : (settings?.sandbox_card_id ?? null)
+    const nextProd = targetMode === 'production' ? (rawCard || null) : (settings?.production_card_id ?? null)
+    await db.prepare(
+      `INSERT INTO zovocard_settings(id,env,sandbox_card_id,production_card_id,updated_at)
+       VALUES(1,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET sandbox_card_id=excluded.sandbox_card_id,production_card_id=excluded.production_card_id,updated_at=excluded.updated_at`,
+    ).bind(activeEnv, nextSandbox, nextProd, now).run()
+    await db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) VALUES(?,?,?,?,?)')
+      .bind(crypto.randomUUID(), 'zovocard-save-card', targetMode, `更新 ${targetMode} 付款卡片 ID`, now).run()
+    return json({
+      ok: true,
+      ...envState,
+      sandboxCardId: nextSandbox ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+      productionCardId: nextProd ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+    })
+  }
+
+  const key = input.key
+  if ((action !== 'check' && action !== 'save') || typeof key !== 'string' || !/^[!-~]{1,4096}$/.test(key))
+    throw new ApiError('请填写有效的 ZovoCard API 密钥。')
+  const balance = await zovoBalance(zovoAuthWithKey(env, targetBase, key))
+  if (action === 'save') {
+    const id = targetRow?.id ?? crypto.randomUUID()
+    const sealed = await (await vault(env, id, targetBase)).seal(key)
+    const idle = "NOT EXISTS (SELECT 1 FROM dc_orders WHERE phase IN ('submitting','running','review'))"
+    const saved = targetRow
+      ? await db.prepare(`UPDATE api_channels SET ciphertext=? WHERE id=? AND base=? AND ciphertext=?
+          AND (SELECT COUNT(*) FROM api_channels WHERE base=?)=1 AND ${idle} RETURNING id`)
+          .bind(sealed, id, targetBase, targetRow.ciphertext, targetBase).first()
+      : await db.prepare(`INSERT OR IGNORE INTO api_channels(id,name,base,ciphertext)
+          SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM api_channels WHERE base=?) AND ${idle} RETURNING id`)
+          .bind(id, targetMode === 'production' ? 'ZovoCard 生产' : 'ZovoCard 沙盒', targetBase, sealed, targetBase).first()
+    if (!saved) throw new ApiError('未保存，请检查进行中或待核对的直充订单及渠道配置，刷新后重试。', 409)
+    await db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) VALUES(?,?,?,?,?)')
+      .bind(crypto.randomUUID(), 'zovocard-save-key', targetMode, `保存 ${targetMode} API 密钥`, Date.now()).run()
+  }
+  return json({
+    connected: true,
+    balance,
+    saved: action === 'save',
+    env: targetMode,
+    ...envState,
+    sandboxConfigured: targetMode === 'sandbox' && action === 'save' ? true : envState.sandboxConfigured,
+    productionConfigured: targetMode === 'production' && action === 'save' ? true : envState.productionConfigured,
+  })
 }

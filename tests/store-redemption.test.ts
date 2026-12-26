@@ -93,7 +93,7 @@ test('store card checkout: no payment, no auto-buy, owner isolation, single purc
   const catalog = await call('catalog')
   assert.deepEqual(
     catalog.plans.filter((p: any) => p.enabled).map((p: any) => p.id),
-    ['codex-sms-once'],
+    ['codex-sms-once', 'zc-gpt-plus', 'zc-gpt-pro5x', 'zc-gpt-pro20x', 'zc-grok-premium', 'zc-grok-super', 'zc-grok-ultra'],
   )
   assert.ok((await create({ plan: 'plus' })).error)
   const result = await create()
@@ -166,7 +166,8 @@ test('expired reservation returns without purchase and a late SMS wins over canc
   await action(id, 'acquire-phone')
   db.exec('UPDATE orders SET card_checked=0')
   assert.equal((await action(id, 'cancel-sms')).order.cardPhase, 'used')
-  assert.equal(upstream.mock.callCount(), 2)
+  assert.equal(upstream.mock.callCount(), 3)
+  assert.ok(String(upstream.mock.calls[2].arguments[0]).includes('/finish/123'))
 })
 
 test('disabled, expired and unavailable cards never reach supplier', async (t) => {
@@ -229,7 +230,8 @@ test('preserve original channel, ready legacy card and configured price through 
   )
   db.exec('UPDATE orders SET card_checked=0')
   assert.equal((await action(active.id, 'check')).order.cardPhase, 'used')
-  assert.equal(upstream.mock.callCount(), 2)
+  assert.equal(upstream.mock.callCount(), 3)
+  assert.ok(String(upstream.mock.calls[2].arguments[0]).includes('/finish/123'))
   assert.deepEqual(db.prepare('SELECT * FROM api_channels').get(), existing)
 })
 
@@ -268,6 +270,7 @@ test('one confirmation buys once, swap checks then cancels then buys, code compl
   const final = (await action(first.id, 'check')).order
   assert.equal(final.cardCode, '765432')
   assert.equal(final.status, 'success')
+  assert.deepEqual(steps, ['buy', 'check', 'cancel', 'buy', 'check', 'finish'])
   assert.deepEqual(
     db
       .prepare('SELECT outcome FROM card_allocations ORDER BY supplier')
@@ -294,7 +297,8 @@ test('late SMS or unconfirmed cancellation never triggers a second purchase', as
   assert.equal(requests.mock.callCount(), 3)
   sms = true
   assert.equal((await swap()).order.cardPhase, 'used')
-  assert.equal(requests.mock.callCount(), 4)
+  assert.equal(requests.mock.callCount(), 5)
+  assert.ok(String(requests.mock.calls[4].arguments[0]).includes('/finish/123'))
 })
 test('zero price ceiling leaves original card available and daily cap protects old number', async (t) => {
   const { create, call, db, env } = await setup()
@@ -320,4 +324,42 @@ test('zero price ceiling leaves original card available and daily cap protects o
     ).error,
   )
   assert.equal(requests.mock.callCount(), 1)
+})
+
+test('finishes 5SIM order when SMS arrives, still delivers code if finish fails, and skips finish when already FINISHED', async (t) => {
+  const { create, action, db } = await setup()
+  let finishCalls = 0
+  let failFinish = true
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('/buy/')) return Response.json(order)
+    if (url.includes('/finish/')) {
+      finishCalls++
+      if (failFinish) return new Response('', { status: 503 })
+      return Response.json({ ...received, status: 'FINISHED' })
+    }
+    return Response.json(received)
+  })
+  const first = (await create({ takeNumber: true })).order
+  db.exec('UPDATE orders SET card_checked=0')
+  const done = (await action(first.id, 'check')).order
+  assert.equal(done.cardPhase, 'used')
+  assert.equal(done.cardCode, '765432')
+  assert.equal(finishCalls, 1)
+
+  const secondSetup = await setup()
+  let secondFinish = 0
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('/buy/')) return Response.json(order)
+    if (url.includes('/finish/')) {
+      secondFinish++
+      return Response.json({ ...received, status: 'FINISHED' })
+    }
+    return Response.json({ ...received, status: 'FINISHED' })
+  })
+  const second = (await secondSetup.create({ takeNumber: true })).order
+  secondSetup.db.exec('UPDATE orders SET card_checked=0')
+  const secondDone = (await secondSetup.action(second.id, 'check')).order
+  assert.equal(secondDone.cardPhase, 'used')
+  assert.equal(secondDone.cardCode, '765432')
+  assert.equal(secondFinish, 0)
 })

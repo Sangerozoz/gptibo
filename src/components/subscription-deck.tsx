@@ -54,10 +54,10 @@ export function SubscriptionDeck({ plans }: { plans: DisplaySubscriptionPlan[] }
     onPointerLeave={() => { hovered.current = false; focused.current = false }}
     onFocus={() => { focused.current = true }}
     onBlur={() => { focused.current = false }}>
-    {plans.map((plan, i) => <div className="store-tier" data-tier={i} key={plan.id}>
+    {plans.slice(0, 4).map((plan, i) => <div className="store-tier" data-tier={i} key={plan.id}>
       <div className="store-tier-face">
       <span className="store-tier-copy"><span className="store-tier-brand">{plan.enabled ? "ChatGPT" : t("暂停售卖")}</span><strong className="store-tier-name">{plan.name}</strong></span>
-      <span className="store-tier-price">{plan.price === null ? <small>{t('价格待加载')}</small> : <>¥{formatCatalogPrice(plan.price)}<small>{t('/ 月')}</small></>}</span>
+      <span className="store-tier-price">{plan.id.startsWith('zc-') ? <small>{t('卡密兑换')}</small> : plan.price === null ? <small>{t('价格待加载')}</small> : <>¥{formatCatalogPrice(plan.price)}<small>{t('/ 月')}</small></>}</span>
       </div>
     </div>)}
   </div>

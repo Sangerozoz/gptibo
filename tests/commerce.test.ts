@@ -442,7 +442,7 @@ test('explicit local development mode opens admin only on loopback with testing 
   delete s.env.ADMIN_TOTP_SECRET
   assert.deepEqual(await (await local('/api/admin/session')).json(), {
     configured: true, authenticated: true, devMode: true, mailReady: false,
-    username: 'tester', partnerModeEnabled: true,
+    username: 'tester', partnerModeEnabled: true, trialEnabled: false,
   })
   assert.equal((await local('/api/admin/orders')).status, 200)
   assert.equal((await s.request('/api/admin/orders')).status, 503)
@@ -827,7 +827,7 @@ test('partner opening sends only a login link; the partner requests an OTP befor
   assert.equal(stored.slug, result.slug)
   assert.equal(stored.name, '代理商店')
   assert.equal(String(stored.name).includes('@'), false)
-  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM partner_prices WHERE partner_id=?').get(result.id)!.n, 10)
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM partner_prices WHERE partner_id=?').get(result.id)!.n, 16)
   assert.doesNotMatch(mail.mails[0].text, /\b\d{6}\b|10 分钟/)
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM partner_login_codes').get()!.n, 0)
   assert.equal((await s.request('/api/partner/auth/verify', { email: 'NEW@example.test', code: '001234' })).status, 401)
@@ -853,7 +853,7 @@ test('partner opening sends only a login link; the partner requests an OTP befor
 })
 
 const defaultPricesPath = '/api/admin/partners/default-prices'
-const defaultCosts = { 'x-premium-3m': 1700, 'x-premium-6m': 3400, plus: 11300, 'pro-5x': 65000, 'pro-20x': 105000, 'pro-25x': 330000, 'codex-sms-once': 400, 'gemini-pro-18m': 1990, 'duolingo-12m': 1990, 'gmail-account': 1000 }
+const defaultCosts = { 'x-premium-3m': 1700, 'x-premium-6m': 3400, plus: 11300, 'pro-5x': 65000, 'pro-20x': 105000, 'pro-25x': 330000, 'codex-sms-once': 400, 'gemini-pro-18m': 1990, 'duolingo-12m': 1990, 'gmail-account': 1000, 'zc-gpt-plus': 13900, 'zc-gpt-pro5x': 69900, 'zc-gpt-pro20x': 140000, 'zc-grok-premium': 9900, 'zc-grok-super': 29900, 'zc-grok-ultra': 89900 }
 function defaultPricesPayload(settings: DefaultSupplySettings, costs: Record<string, number> = defaultCosts) {
   return { version: settings.version, prices: settings.plans.map(plan => ({ plan: plan.id, costCents: costs[plan.id] ?? plan.cost_cents, catalogVersion: plan.catalog_version })) }
 }
@@ -864,7 +864,7 @@ test('default supply prices require an administrator and same-origin writes, and
   assert.equal((await s.request(defaultPricesPath)).status, 401)
   assert.equal((await s.request(defaultPricesPath, undefined, partner)).status, 401)
   const settings: DefaultSupplySettings = await (await s.request(defaultPricesPath, undefined, admin)).json()
-  assert.equal(settings.version, 2); assert.equal(settings.plans.length, 10)
+  assert.equal(settings.version, 2); assert.equal(settings.plans.length, 16)
   for (const plan of settings.plans) assert.equal(plan.cost_cents, plan.id === 'pro-25x' ? 330000 : plan.id === 'gmail-account' ? 1000 : plan.price_cents)
   const payload = defaultPricesPayload(settings)
   assert.equal((await s.request(defaultPricesPath, payload, partner)).status, 401)
@@ -3130,9 +3130,22 @@ test('SMS settlement: unconfirmed expiry stays locked until recovery, then settl
   await s.check(3,'failed','returned',1,1)
 })
 
+test('the real-number test card is refused unless the deployment opts in', async t=>{
+  const s=await localProcurement()
+  t.after(() => s.db.close())
+  s.env.SMS_DEMO_DISABLED='true'
+  s.env.CHANNEL_MASTER_KEY='bb'.repeat(32)
+  const countCards=() => (s.db.prepare('SELECT count(*) AS n FROM sms_cards').get() as {n:number}).n
+  const before=countCards()
+  const refused=await s.request('/api/admin/sms-cards',{action:'generate',trial:true,totp:await s.code(),country:'MX',count:1,days:1,prefix:''},s.admin)
+  assert.equal(refused.status,403,await refused.clone().text())
+  assert.equal(countCards(),before)
+})
+
 for (const lost of [true,false]) test('Single local trial: provider-confirmed cancellation, lost reply='+lost, async t=>{
   const s=await localProcurement()
   s.env.SMS_DEMO_DISABLED='true'
+  s.env.SMS_TRIAL_ENABLED='true'
   s.env.CHANNEL_MASTER_KEY='bb'.repeat(32)
   const cookie=s.buyer+'; '+s.admin
   const added=await s.request('/api/admin/channels',{action:'add',base:'https://5sim.net/v1',name:'mock',key:'mock-token'},s.admin)

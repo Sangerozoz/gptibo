@@ -5,10 +5,12 @@ import {
   fivesimCancel,
   fivesimCheck,
   fivesimConfigured,
+  fivesimFinish,
   type FiveSimOrder,
 } from './fivesim/client.ts'
 import { singleTestAuth } from './channels.ts'
 import { revokedCardSql } from './sms-cards.ts'
+import { isSellableSmsCountry, supplierCountrySlugs } from '../shared/sms-countries.ts'
 
 // Supplier routing. The country comes from the redeemed card, never from the
 // buyer: an admin issues a card for a specific country and that is the only
@@ -18,17 +20,9 @@ import { revokedCardSql } from './sms-cards.ts'
 // operator, which is not always the one that receives SMS.
 const operator = 'virtual66'
 const product = 'openai'
-const supplierCountries = {
-  MX: 'mexico',
-  PL: 'poland',
-  DK: 'denmark',
-} as const
-type RoutedCountry = keyof typeof supplierCountries
-const routable = (value: unknown): value is RoutedCountry =>
-  typeof value === 'string' && Object.hasOwn(supplierCountries, value)
 const routeFor = (country: unknown) => {
-  if (!routable(country)) return null
-  return { country: supplierCountries[country], operator, product }
+  if (!isSellableSmsCountry(country)) return null
+  return { country: supplierCountrySlugs[country], operator, product }
 }
 const stamp =
   'updated_at=?,version=version+1,last_event_id=lower(hex(randomblob(16)))'
@@ -104,12 +98,20 @@ async function transition(
 }
 const matches = (order: FiveSimOrder, route: { country: string; product: string }) =>
   order.country === route.country && order.product === route.product
-async function collect(env: Env, o: Order, order: FiveSimOrder) {
+async function collect(env: Env, o: Order, order: FiveSimOrder, auth: Env) {
   const route = routeFor(o.demo_country)
   if (!route || !matches(order, route) || order.phone !== o.sms_phone)
     return transition(env, o, 'review')
   const code = order.sms.find((s) => s.code.trim())?.code.trim()
-  if (code) return transition(env, o, 'used', code)
+  if (code) {
+    await transition(env, o, 'used', code)
+    if (order.status !== 'FINISHED') {
+      await fivesimFinish(auth, order.id).catch(() =>
+        console.error('5SIM 完结订单失败', o.id, order.id),
+      )
+    }
+    return
+  }
   if (order.sms.length) return transition(env, o, 'review')
   if (['CANCELED', 'TIMEOUT'].includes(order.status))
     return transition(env, o, 'returned')
@@ -196,7 +198,7 @@ async function buy(env: Env, o: Order, replacing = false) {
         receipt.sms.length ||
         !['CANCELED', 'TIMEOUT'].includes(receipt.status)
       ) {
-        await collect(env, o, receipt)
+        await collect(env, o, receipt, auth)
         if (
           !receipt.sms.length &&
           ['PENDING', 'RECEIVED'].includes(receipt.status)
@@ -271,7 +273,7 @@ async function buy(env: Env, o: Order, replacing = false) {
       o.id,
     )
     .first<Order>()
-  if (valid && waiting) await collect(env, waiting, order)
+  if (valid && waiting) await collect(env, waiting, order, auth)
 }
 export async function cardAction(env: Env, o: Order, action: unknown) {
   if (!cardOnly(env) || !o.card_phase || o.redemption_blocked || o.refund_hold)
@@ -312,7 +314,7 @@ export async function cardAction(env: Env, o: Order, action: unknown) {
           ['PENDING', 'RECEIVED'].includes(result.status)
         )
           result = await fivesimCancel(auth, o.card_supplier)
-        await collect(env, o, result)
+        await collect(env, o, result, auth)
       } finally {
         await env.INTEREST_DB.prepare(
           'UPDATE orders SET card_checked=? WHERE id=? AND version=? AND card_checked=?',

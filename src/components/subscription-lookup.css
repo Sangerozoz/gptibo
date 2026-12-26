@@ -1,7 +1,35 @@
 .subscription-grid { margin-top:32px }
 .subscription-grid iframe { display:block; width:100%; height:416px; border:0; background:var(--background) }
+.subscription-guide { padding-block:52px 24px }
+.subscription-guide .rg-scene-viewport[data-step="2"],
+.subscription-guide .rg-scene-viewport[data-step="2"] > .rg-scene { height:356px }
+.sg-paste-scene { position:relative; height:100%; padding:28px 32px; background:var(--background); display:flex; align-items:center; justify-content:center }
+.sg-paste-card { width:100%; max-width:520px; padding:22px 24px; border-radius:16px; background:var(--card); border:1px solid var(--border) }
+.sg-paste-label { font-size:15px; font-weight:600; color:var(--foreground) }
+.sg-paste-box { position:relative; height:128px; margin:12px 0 16px; padding:12px 14px; border-radius:10px; border:1px solid var(--border); background:var(--panel-tint); overflow:hidden }
+.sg-paste-placeholder { display:block; font:12px/1.6 var(--font-mono); color:var(--muted-foreground); animation:rg-hide .15s 1.2s forwards }
+.sg-paste-code { position:absolute; inset:12px 14px; margin:0; font:11px/1.6 var(--font-mono); color:var(--foreground); white-space:pre-wrap; overflow-wrap:anywhere; opacity:0; animation:rg-show .25s 1.3s forwards }
+.sg-paste-actions { display:flex; gap:10px }
+.sg-paste-submit { flex:1; text-align:center; padding:10px 16px; border-radius:10px; background:var(--primary); color:var(--primary-foreground); font-size:13px; font-weight:600; animation:sg-submit-click .35s 3.6s both }
+.sg-paste-clear { padding:10px 16px; border-radius:10px; background:var(--secondary); color:var(--foreground); font-size:13px; font-weight:600 }
+.sg-paste-shortcut { animation:sg-paste-badge 3.2s linear forwards }
+.sg-paste-cursor { left:74%; top:78%; animation:sg-cursor-move 4.4s ease forwards }
+@keyframes sg-paste-badge { 0%,25% { opacity:0 } 32%,68% { opacity:1 } 76%,100% { opacity:0 } }
+@keyframes sg-cursor-move { 0% { opacity:0 } 15% { opacity:1; left:68%; top:50% } 48% { opacity:1; left:50%; top:46% } 78% { opacity:1; left:40%; top:74%; transform:scale(1) } 84% { transform:scale(.86) } 94%,100% { opacity:0; left:40%; top:74% } }
+@keyframes sg-submit-click { 50% { transform:scale(.97); filter:brightness(.92) } }
 @media(max-width:760px) {
   .subscription-grid { margin-top:20px }
+  .subscription-guide { padding-block:36px 16px }
+  .subscription-guide .rg-step-list { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .subscription-guide .rg-scene-viewport[data-step="2"],
+  .subscription-guide .rg-scene-viewport[data-step="2"] > .rg-scene { height:340px }
+  .sg-paste-scene { padding:18px 16px }
+  .sg-paste-card { padding:16px }
   .store-layout .header-inner nav { gap:clamp(8px,3vw,18px); overflow-x:auto; scrollbar-width:none }
   .store-layout .header-inner nav .nav-link { flex:none; white-space:nowrap }
+}
+@media(prefers-reduced-motion:reduce) {
+  .sg-paste-placeholder { opacity:0 }
+  .sg-paste-code { opacity:1 }
+  .sg-paste-shortcut { opacity:1 }
 }

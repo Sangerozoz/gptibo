@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toString as qrToString } from 'qrcode'
 import { RefreshCw, TriangleAlert } from 'lucide-react'
@@ -13,7 +13,7 @@ import { api, errorMessage, RequestError } from '@/lib/api'
 import { requestLane } from '@/lib/request-lane'
 import { visiblePolling } from '@/lib/visible-polling'
 import { checkoutSession } from '@/lib/checkout-session'
-import type { SessionPrecheck } from './session-precheck'
+import type { AccountSubscriptionStatus, SessionPrecheck } from './session-precheck'
 import type { ServerOrder } from '@/lib/use-store'
 import { productForPlan } from '@/lib/products'
 import { paymentDeadline } from '../../shared/payment-window'
@@ -42,8 +42,14 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
   useEffect(() => { callbacks.current = { onUpdated, onOrderUpdated, transport } }, [onUpdated, onOrderUpdated, transport])
   const info = order.fulfillment!
   const product = productForPlan(order.plan)
-  const paused = (order.redemptionBlocked && order.status !== 'success') || order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100)
-  const input = checkoutSession(session, info.retryMode)
+  const isDc = order.directRecharge === true
+  // ZovoCard direct recharge reuses this component but talks to the dc-* APIs.
+  // Grok's credential is an sso cookie, not a ChatGPT Session JSON.
+  const credentialMode = isDc ? (order.plan.startsWith('zc-grok') ? 'cookie' : 'session') : (info.retryMode ?? 'session')
+  const dcActionPath = `/api/orders/${order.id}/dc-actions`
+  const dcPrecheckPath = `/api/orders/${order.id}/dc-precheck`
+  const paused = (order.redemptionBlocked && order.status !== 'success') || order.refundHold || (order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100))
+  const input = checkoutSession(session, isDc ? credentialMode : info.retryMode, isDc ? credentialMode : undefined)
   const unknown = info.rechargeStatus === 'unknown'
   const failed = order.status === 'failed' || info.rechargeStatus === 'rejected'
   const failureTitle = info.failureCode === 'account_has_subscription' ? '账号已有订阅' : info.message?.includes('登录凭据已失效') ? 'Session 已失效' : '充值未完成'
@@ -79,7 +85,10 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
     const controller = new AbortController()
     const stop = visiblePolling(() => lane.current.run(async () => {
       try {
-        const result = await callbacks.current.transport<{ order: ServerOrder }>(`/api/orders/${order.id}/fulfillment`, { action: 'poll' }, controller.signal)
+        const result = await callbacks.current.transport<{ order: ServerOrder }>(
+          isDc ? dcActionPath : `/api/orders/${order.id}/fulfillment`,
+          { action: isDc ? 'check' : 'poll' }, controller.signal,
+        )
         if (!controller.signal.aborted) {
           callbacks.current.onOrderUpdated?.(result.order); setFailure('')
           if (result.order.fulfillment?.rechargeStatus !== 'unknown') setSubmitFailure('')
@@ -93,7 +102,7 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
 
   async function run(submit = false) {
     if (submitting.current || busy || (!submit && refreshDisabled)) return
-    const currentInput = checkoutSession(session, info.retryMode)
+    const currentInput = checkoutSession(session, info.retryMode, isDc ? credentialMode : undefined)
     if (submit && (!currentInput.credential || !confirmed)) { setTouched(true); setSubmitFailure(currentInput.problem); return }
     submitting.current = true; setBusy(submit ? 'submit' : 'query'); setFailure('')
     const credential = currentInput.credential
@@ -104,30 +113,61 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
           if (['rejected', 'failed', 'cancelled'].includes(info.rechargeStatus ?? '')) attemptKey.current = undefined
           attemptKey.current = info.retryKey ?? attemptKey.current ?? crypto.randomUUID()
           let precheckReceipt: string | undefined
-          if (info.precheckRequired && !info.retryKey) {
+          let pricingVersion: number | undefined
+          const cachedDcPrecheck = isDc && credential && (credential.mode === 'session' || credential.mode === 'cookie') && inspectedRef.current?.session === credential.session
+            ? inspectedRef.current.precheck
+            : null
+          if (cachedDcPrecheck) {
+            setPrecheck(cachedDcPrecheck)
+            precheckReceipt = cachedDcPrecheck.receipt
+            pricingVersion = cachedDcPrecheck.pricingVersion
+          } else if (info.precheckRequired && !info.retryKey) {
             setBusy('check'); const controller = new AbortController(); checkAbort.current = controller
             try {
-              const checked = await transport<{ precheck: SessionPrecheck }>(`/api/orders/${order.id}/session-precheck`, { key: attemptKey.current, credential }, controller.signal)
+              const checked = await transport<{ precheck: SessionPrecheck }>(
+                isDc ? dcPrecheckPath : `/api/orders/${order.id}/session-precheck`,
+                { key: attemptKey.current, credential }, controller.signal,
+              )
               if (controller.signal.aborted) return
-              if (checked.precheck.target !== order.plan || (['eligible', 'deferred'].includes(checked.precheck.state) && !checked.precheck.receipt)) { setPrecheck({ state: 'unknown', code: 'check_unavailable', target: order.plan }); return }
+              if (checked.precheck.target !== order.plan) { setPrecheck({ state: 'unknown', code: 'check_unavailable', target: order.plan }); return }
+              // ZovoCard's deferred precheck carries no receipt; the same
+              // credential is re-validated server-side at submit time.
+              if (!isDc && (['eligible', 'deferred'].includes(checked.precheck.state) && !checked.precheck.receipt)) { setPrecheck({ state: 'unknown', code: 'check_unavailable', target: order.plan }); return }
               setPrecheck(checked.precheck)
-              if (checked.precheck.state !== 'recovery' && (!['eligible', 'deferred'].includes(checked.precheck.state) || !checked.precheck.receipt)) return
+              if (!isDc && checked.precheck.state !== 'recovery' && (!['eligible', 'deferred'].includes(checked.precheck.state) || !checked.precheck.receipt)) return
+              if (isDc && !['eligible', 'deferred'].includes(checked.precheck.state)) return
               precheckReceipt = checked.precheck.receipt
+              pricingVersion = checked.precheck.pricingVersion
             } catch (e) {
-              if (!controller.signal.aborted) setPrecheck({ state: e instanceof RequestError && e.status === 429 ? 'limited' : e instanceof DOMException && e.name === 'TimeoutError' ? 'timeout' : 'unknown', code: 'check_unavailable', target: order.plan })
+              if (!controller.signal.aborted) {
+                const msg = errorMessage(e)
+                const isSessionInvalid = /GPT_SESSION_INVALID|session_invalid/i.test(msg)
+                setPrecheck({
+                  state: e instanceof RequestError && e.status === 429 ? 'limited' : e instanceof DOMException && e.name === 'TimeoutError' ? 'timeout' : isSessionInvalid ? 'invalid' : 'unknown',
+                  code: isSessionInvalid ? 'GPT_SESSION_INVALID' : 'check_unavailable',
+                  target: order.plan,
+                  message: isDc ? (isSessionInvalid ? 'Session 无效或已失效，请重新登录 ChatGPT 复制完整 Session JSON 后重试。' : msg) : undefined,
+                })
+              }
               return
             } finally { if (checkAbort.current === controller) checkAbort.current = null }
           }
           setBusy('submit'); setSession(''); setConfirmed(false)
           const submittedAt = performance.now()
-          const result = await transport<{ order: ServerOrder }>(`/api/orders/${order.id}/fulfillment`, { action: 'submit', key: attemptKey.current, customerConfirmedEmail: true, credential, precheckReceipt })
+          const result = await transport<{ order: ServerOrder }>(
+            isDc ? dcActionPath : `/api/orders/${order.id}/fulfillment`,
+            { action: 'submit', key: attemptKey.current, customerConfirmedEmail: true, credential, precheckReceipt, pricingVersion },
+          )
           // Dispatch immediately; only the visual handoff has a brief minimum dwell.
           if (precheckReceipt && !matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise(resolve => setTimeout(resolve, Math.max(0, 450 - (performance.now() - submittedAt))))
           callbacks.current.onOrderUpdated?.(result.order)
           setSubmitFailure('')
           attemptKey.current = undefined
         } else {
-          const result = await transport<{ order: ServerOrder }>(`/api/orders/${order.id}/fulfillment`, { action: 'query' })
+          const result = await transport<{ order: ServerOrder }>(
+            isDc ? dcActionPath : `/api/orders/${order.id}/fulfillment`,
+            { action: isDc ? 'check' : 'query' },
+          )
           callbacks.current.onOrderUpdated?.(result.order)
           if (result.order.fulfillment?.rechargeStatus !== 'unknown') setSubmitFailure('')
         }
@@ -135,6 +175,30 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
     } catch (e) { if (submit) { setPrecheck(null); setSubmitFailure(errorMessage(e)) } else setFailure(errorMessage(e)) }
     finally { submitting.current = false; setBusy(''); callbacks.current.onUpdated?.() }
   }
+  const inspectedRef = useRef<{ session: string; precheck: SessionPrecheck } | null>(null)
+  const inspectDcSession = useCallback(async (credential: { mode: 'session'; session: string }, signal: AbortSignal): Promise<AccountSubscriptionStatus> => {
+    try {
+      const checked = await callbacks.current.transport<{ precheck: SessionPrecheck & { currentPlan?: string } }>(
+        dcPrecheckPath,
+        { credential },
+        signal,
+      )
+      const p = checked.precheck
+      if (['eligible', 'deferred'].includes(p.state)) {
+        inspectedRef.current = { session: credential.session, precheck: p }
+      }
+      const cur = (p.currentPlan ?? '').toLowerCase()
+      const email = p.email ?? null
+      if (cur && cur !== 'free' && cur !== 'unknown') return { state: 'active', email, until: p.eligibleAt ?? null }
+      if (p.state === 'expired' || /expired/i.test(p.code)) return { state: 'session_expired', email }
+      if (p.state === 'ineligible' || p.state === 'wait') return { state: 'active', email, until: p.eligibleAt ?? null }
+      if (p.state === 'eligible' || p.state === 'deferred' || cur === 'free') return { state: 'expired', email }
+      return { state: 'unknown', email }
+    } catch (e) {
+      if (e instanceof RequestError && /expired|invalid|401/i.test(errorMessage(e))) return { state: 'session_expired' }
+      return { state: 'unknown' }
+    }
+  }, [dcPrecheckPath])
   // Place the original refresh control in the footer while sharing the submit lock and errors.
   const refresh = <Button variant="ghost" className="flow-refresh-action" disabled={Boolean(busy) || refreshDisabled} onClick={() => void run()}><RefreshCw className={busy === 'query' ? 'processing-spinner' : undefined} size={13} />{busy === 'query' ? '正在核对…' : expired ? '核对付款结果' : '刷新进度'}</Button>
   return <div className="checkout-body live-checkout" aria-busy={Boolean(busy)}>
@@ -145,10 +209,11 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
 
       <CheckoutStageTransition stage={info.canSubmit ? 'input' : order.status === 'processing' && !unknown ? 'processing' : 'other'}>{stage => <>
       {stage === 'input' && <>
+        {isDc && <div className="dc-redeemed-plan" role="status"><span>卡密对应套餐：</span><strong>{product.name} {order.planName}</strong></div>}
         {unknown && busy !== 'submit' ? <Alert className="live-notice" role="status"><TriangleAlert aria-hidden="true" /><AlertTitle>提交待确认</AlertTitle><AlertDescription>{submitFailure && <>{submitFailure}<br /></>}充值服务尚未确认收到本次提交，暂不能确认已开始充值。先刷新查询；仍未确认时，粘贴原 Session 核对同一次提交。请勿重新付款。</AlertDescription></Alert>
           : failed && busy !== 'submit' ? <Alert className="live-notice" role="status"><TriangleAlert aria-hidden="true" /><AlertTitle>{failureTitle}</AlertTitle><AlertDescription>{info.message ?? '请获取新的 Session 后重试。'} 本订单无需重复付款。</AlertDescription></Alert>
-          : <PaymentConfirmed>付款已确认，请连接要充值的账号。</PaymentConfirmed>}
-        <LiveSessionForm session={session} confirmed={confirmed} touched={touched} busy={busy} precheckRequired={info.precheckRequired} precheck={precheck} retryMode={info.retryMode} retryKey={info.retryKey} failed={failed} onSessionChange={value => { setSession(value); setConfirmed(false); setTouched(false); setPrecheck(null) }} onConfirmChange={setConfirmed} onTouch={() => setTouched(true)} onSubmit={() => void run(true)} />
+          : <PaymentConfirmed>{isDc ? '卡密已确认，请连接要充值的账号。' : '付款已确认，请连接要充值的账号。'}</PaymentConfirmed>}
+        <LiveSessionForm session={session} confirmed={confirmed} touched={touched} busy={busy} precheckRequired={info.precheckRequired} precheck={precheck} retryMode={isDc ? credentialMode : info.retryMode} retryKey={info.retryKey} failed={failed} account={isDc ? (order.plan.startsWith('zc-grok') ? 'grok' : 'chatgpt') : 'chatgpt'} onFallbackInspect={isDc ? inspectDcSession : undefined} onSessionChange={value => { inspectedRef.current = null; setSession(value); setConfirmed(false); setTouched(false); setPrecheck(null) }} onConfirmChange={setConfirmed} onTouch={() => setTouched(true)} onSubmit={() => void run(true)} />
       </>}
 
       {stage === 'processing' && <LiveRechargeProcessing progressStage={info.progressStage} progressUpdatedAt={info.progressUpdatedAt} rechargeStatus={info.rechargeStatus} syncError={Boolean(info.syncError || failure || error)} />}

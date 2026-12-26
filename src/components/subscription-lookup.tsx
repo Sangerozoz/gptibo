@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import form from './subscription-form.html?raw'
+import { SubscriptionGuide } from './subscription-guide'
 import './subscription-lookup.css'
 
 const tokens = ['background','card','foreground','primary','primary-foreground','border','secondary','muted-foreground','panel-tint','font-sans'] as const
@@ -49,5 +50,6 @@ export function SubscriptionLookup({ english, dark }: { english: boolean; dark: 
     <div className="subscription-grid">
       <iframe ref={frame} title={title} />
     </div>
+    <SubscriptionGuide english={english} />
   </section>
 }

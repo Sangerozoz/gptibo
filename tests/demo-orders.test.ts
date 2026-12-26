@@ -128,7 +128,7 @@ test('new prices do not rewrite historical Plus or retired Pro orders', () => {
 })
 
 test('four ChatGPT tiers retain their prices and allow 10x and 25x new subscriptions', () => {
-  assert.deepEqual(PLANS.filter(plan => plan.productId === 'chatgpt').map(plan => [plan.id, plan.price, plan.renewalOnly]), [['plus', 139, false], ['pro-5x', 699, false], ['pro-20x', 1400, false], ['pro-25x', 4500, false]])
+  assert.deepEqual(PLANS.filter(plan => plan.productId === 'chatgpt' && !plan.id.startsWith('zc-')).map(plan => [plan.id, plan.price, plan.renewalOnly]), [['plus', 139, false], ['pro-5x', 699, false], ['pro-20x', 1400, false], ['pro-25x', 4500, false]])
   for (const id of ['pro-5x', 'pro-20x', 'pro-25x'] as const) {
     const purchase = makeOrder(id)
     const done = transitionOrder(transitionOrder(transitionOrder(purchase, 'pay'), 'submit-success', 1000), 'settle', 1000 + PROCESS_MS)

@@ -14,6 +14,8 @@ import { orderLabel, type OrderAction } from '@/lib/demo-orders'
 type DemoWindow = NonNullable<NonNullable<CheckoutProps['order']>['smsDemo']>
 
 const format = (seconds: number) => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
+/** The swap window the server grants from order creation, in seconds. */
+const SWAP_WINDOW = 600
 
 function useClock() {
   const [now, setNow] = useState(Date.now)
@@ -87,6 +89,8 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   const [outcome, setOutcome] = useState('success')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const remaining=useClock()
+  const swapLeft=remaining(order?.swapUntil??0)
+  useRefreshAtExpiry(order?.cardPhase==='waiting'?swapLeft:1,onUpdated)
   const phase=order?.cardPhase, orderId=order?.id
   const tick=useRef(onAction)
   useEffect(()=>{tick.current=onAction},[onAction])
@@ -99,20 +103,37 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   if (order.trialPhase && (order.status==='session'||['cancelled','ended'].includes(order.trialPhase))) return <SingleTest key={order.id} order={order} onUpdated={onUpdated} />
   if (order.redemptionBlocked) return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const action = (value: OrderAction) => { if (busy) return; onAction(order.id, value) }
-  if(phase)return <div className="sms-checkout">
-    {order.smsPhone && <div className="sms-phone-panel"><div className="sms-phone-caption"><Phone size={14}/> {order.smsCountry ? countryLabel(order.smsCountry) : '接码号码'}</div><strong>{order.smsPhone}</strong><CopyButton value={order.smsPhone} label="复制号码"/></div>}
-    {error && <p role="alert" className="copy-error">{error}</p>}
-    <div className="result-body">
-      {phase==='ready'&&<><h3>卡密验证通过</h3><p>{order.issueError||'暂未取得号码，可重试或取消退回卡密。'}</p>{order.smsCountry && <p className="sms-query-description">本卡密为 {countryLabel(order.smsCountry)} 号码。</p>}<Button className="primary-action" disabled={busy} onClick={()=>action('acquire-phone')}>重新取号</Button></>}
-      {phase==='buying'&&<p>正在取号，请稍候…</p>}
-      {phase==='waiting'&&<><h3>等待验证码</h3><p>收到验证码后自动完成订单。</p><Button disabled={busy} onClick={()=>action('check')}>查询结果</Button>
-      <Button variant="outline" disabled={busy||!order.swapsLeft||!!remaining(order.swapAt??0)||!remaining(order.swapUntil??0)} onClick={()=>action('replace-phone')}>
-      {pendingAction==='replace-phone'?'正在换号…':!remaining(order.swapUntil??0)?'换号时间已过':!order.swapsLeft?'换号次数已用完':remaining(order.swapAt??0)?'换号 · '+remaining(order.swapAt??0)+' 秒':'换号 · 剩余 '+order.swapsLeft+' 次'}</Button></>}
-      {phase==='review'&&<p>供应商结果待核查，请联系商家并提供订单号 {order.id}。</p>}
-      {phase==='used'&&<><SuccessMark/><h3>卡密已核销</h3>{order.cardCode?<><div className="sms-code">{order.cardCode}</div><CopyButton value={order.cardCode} label="复制验证码"/></>:<p>已超过 24 小时保留期。</p>}</>}
-      {phase==='returned'&&<><p>本次未收码，可用原卡密重新兑换。</p><Button onClick={()=>onOpenChange(false)}>关闭</Button></>}
-      {['ready','waiting'].includes(phase)&&<Button variant="outline" disabled={busy} onClick={()=>action('cancel-sms')}>取消订单</Button>}
-    </div></div>
+  if(phase){
+    const swapWait=remaining(order.swapAt??0)
+    const code=phase==='used'?order.cardCode:undefined
+    const swapLabel=pendingAction==='replace-phone'?'正在换号…':!swapLeft?'换号时间已过':!order.swapsLeft?'换号次数已用完':swapWait?'换号码 · '+swapWait+' 秒':'换号码'
+    // The dial code is shown separately and left out of the copied value, so a
+    // paste into a verification form carries the number the buyer actually dials.
+    const dial=order.smsCountry?smsCountries[order.smsCountry].dial:''
+    const number=order.smsPhone?(dial&&order.smsPhone.startsWith(dial)?order.smsPhone.slice(dial.length):order.smsPhone):''
+    return <div className="sms-checkout">
+      {error && <p role="alert" className="copy-error">{error}</p>}
+      {order.smsCountry && <div className="sms-live-country">{countryLabel(order.smsCountry)}</div>}
+      {order.smsPhone && <div className="sms-live-phone">{dial && <span className="sms-live-dial">{dial}</span>}<strong>{number}</strong><CopyButton variant="secondary" size="default" value={number} label="复制号码"/></div>}
+      {phase==='waiting' && <div className="sms-live-progress">
+        <div className="sms-live-track" role="progressbar" aria-label="等待验证码剩余时间" aria-valuemin={0} aria-valuemax={SWAP_WINDOW} aria-valuenow={swapLeft}><span style={{width:Math.min(100,swapLeft/SWAP_WINDOW*100)+'%'}}/></div>
+        <span role="timer" className="sms-live-clock">{format(swapLeft)}</span>
+      </div>}
+      {code && <div className="sms-live-code"><span>验证码</span><strong>{code}</strong><CopyButton iconOnly variant="ghost" value={code} label="复制验证码"/></div>}
+      {phase==='used' && !code && <p className="sms-live-note">已超过 24 小时保留期。</p>}
+      {phase==='ready' && <p className="sms-live-note">{order.issueError||'暂未取得号码，可重试或取消退回卡密。'}</p>}
+      {phase==='buying' && <p className="sms-live-note">正在取号，请稍候…</p>}
+      {phase==='review' && <p className="sms-live-note">供应商结果待核查，请联系商家并提供订单号 {order.id}。</p>}
+      {phase==='returned' && <p className="sms-live-note">本次未收码，可用原卡密重新兑换。</p>}
+      <div className="sms-live-actions">
+        {phase==='waiting' && <Button size="lg" disabled={busy||!order.swapsLeft||!!swapWait||!swapLeft} onClick={()=>action('replace-phone')}>{swapLabel}</Button>}
+        {phase==='ready' && <Button size="lg" disabled={busy} onClick={()=>action('acquire-phone')}>重新取号</Button>}
+        {['ready','waiting'].includes(phase) && <Button size="lg" variant="outline" disabled={busy} onClick={()=>action('cancel-sms')}>取消订单</Button>}
+        {phase==='used' && <Button size="lg" onClick={()=>onOpenChange(false)}>完成订单</Button>}
+        {phase==='returned' && <Button size="lg" onClick={()=>onOpenChange(false)}>关闭</Button>}
+      </div>
+    </div>
+  }
   const paused = order.smsCardStatus === 'disabled'
   const card = order.smsCardStatus === 'locked' || paused
   if (order.smsCardStatus === 'banned') return <div className="order-service-paused">卡密已永久封禁，接码订单已终止。</div>
@@ -125,13 +146,13 @@ export function SmsCheckout({ order, onUpdated, onOpenChange, onAction, onOrders
   const claimExpired = order.smsClaimUntil && order.status === 'failed' && !order.smsDemo
   if (claimExpired || order.smsDemo?.expired) return <div className="sms-checkout"><div className="result-body">
     <div className="result-icon warning"><TriangleAlert size={30} /></div>
-    <h3>{claimExpired ? '领取测试号码已超时' : '号码已超时回收'}</h3><p>{(order.refundedCents ?? 0) >= Math.round(order.price * 100) ? '模拟退款已完成。' : order.refundHold ? '模拟退款待处理。' : '售后审核已结束，退款详情请查看原订单。'}<br />本次测试没有实际扣款。</p>
+    <h3>{claimExpired ? '领取测试号码已超时' : '号码已超时回收'}</h3><p>{(order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100)) ? '模拟退款已完成。' : order.refundHold ? '模拟退款待处理。' : '售后审核已结束，退款详情请查看原订单。'}<br />本次测试没有实际扣款。</p>
     <Button className="primary-action sms-result-action" onClick={onOrders}>查看我的订单 <ArrowRight /></Button>
   </div></div>
   return <div className="sms-checkout">
     {order.smsPhone && (!order.smsDemo || order.status === 'session') && !['pending', 'cancelled'].includes(order.status) && <div className="sms-phone-panel"><div className="sms-phone-caption"><span><Phone size={14} />{order.smsCountry ? <strong className="text-sm text-foreground">{countryLabel(order.smsCountry)}</strong> : '本次手机号'}</span><span>测试号码</span></div><div className="sms-phone-value"><strong>{order.smsPhone}</strong><CopyButton iconOnly variant="ghost" value={order.smsPhone!} label="复制测试手机号" /></div><p>测试用号码，不能接收真实短信。</p></div>}
     {error && <p role="alert" className="copy-error">{error}</p>}
-    {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
+    {order.refundHold || (order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100)) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
       {order.status === 'pending' && <>
         <CdkPayment key={order.id} order={order} redeem={code => { if (!busy) onAction(order.id, 'pay', code) }} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不兑换，关闭此订单'}</button>

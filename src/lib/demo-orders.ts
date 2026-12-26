@@ -11,19 +11,39 @@ export const PLANS = [
   { id: 'pro-20x', productId: 'chatgpt', name: 'Pro 20×', price: 1400, renewalOnly: false, subtitle: '更多额度，继续你的探索。', description: 'Pro 20× 档位，支持新开与续费', features: ['Pro 20× 订阅', '支持新开与续费', '订单进度可查'] },
   { id: 'pro-25x', productId: 'chatgpt', name: 'Pro 25×', price: 4500, renewalOnly: false, subtitle: '更高额度，继续你的探索。', description: 'Pro 25× 档位，支持新开与自动充值', features: ['Pro 25× 订阅', '支持新开 · 自动充值', '订单进度可查'] },
   { id: 'codex-sms-once', productId: 'codex-sms', name: '单次接码', price: 10, renewalOnly: false, subtitle: '一次接码，清楚明了。', description: '接收一次短信验证码', features: ['按次购买', '订单内查看验证码', '无需提交 Session'] },
-  { id: 'gemini-pro-18m', productId: 'gemini', name: '18 个月会员', price: 19.9, renewalOnly: false, subtitle: '让灵感，多一点时间。', description: '18 个月会员 · 领取链接邮件交付', features: ['18 个月会员', '邮件领取链接', '自动发货 · 订单页可领取'] },
+  { id: 'gemini-pro-18m', productId: 'gemini', name: 'Gemini Pro', price: 0, renewalOnly: false, subtitle: '让灵感，多一点时间。', description: '领取链接邮件交付', features: ['Gemini Pro 会员', '邮件领取链接', '订单页可查看'] },
   { id: 'duolingo-12m', productId: 'duolingo', name: '1 年会员', price: 19.9, renewalOnly: false, subtitle: '和 Duo 一起，把学习继续。', description: '1 年会员 · 兑换 CDK 邮件交付', features: ['1 年会员', '邮件兑换 CDK', '自动发货 · 订单页可领取'] },
   { id: 'gmail-account', productId: 'gmail', name: '美国长效白号 · 带 2FA', price: 18.8, renewalOnly: false, subtitle: '一个邮箱，让连接开始。', description: '个人 Gmail 白号 · 账号资料自动邮件交付', features: ['美国个人白号 · 带 2FA', '付款后自动邮件发货', '购买当天首次登录质保'] },
+  // ZovoCard direct-recharge plans. Bought by redeeming a fixed-plan card, then
+  // submitting the buyer's own account credential. Prices are never exposed publicly.
+  { id: 'zc-gpt-plus', productId: 'chatgpt', name: 'Plus', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'ChatGPT Plus 订阅直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-pro5x', productId: 'chatgpt', name: 'Pro 5×', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'ChatGPT Pro 5× 订阅直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-pro20x', productId: 'chatgpt', name: 'Pro 20×', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'ChatGPT Pro 20× 订阅直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-pro50x', productId: 'chatgpt', name: 'Pro 50×', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'ChatGPT Pro 50× 订阅直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit250', productId: 'gpt-credits', name: '250 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 250 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit500', productId: 'gpt-credits', name: '500 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 500 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit1000', productId: 'gpt-credits', name: '1000 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 1000 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit2500', productId: 'gpt-credits', name: '2500 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 2500 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit5000', productId: 'gpt-credits', name: '5000 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 5000 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-gpt-credit25000', productId: 'gpt-credits', name: '25000 积分', price: 0, renewalOnly: false, subtitle: '自有账号积分直充', description: 'ChatGPT / Codex 25000 积分直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-grok-plus', productId: 'grok', name: 'Plus 月付', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'Grok Plus 月付直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-grok-premium', productId: 'grok', name: 'Premium 月付', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'Grok Premium 月付直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-grok-super', productId: 'grok', name: 'Super 月付', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'Grok Super 月付直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
+  { id: 'zc-grok-ultra', productId: 'grok', name: 'Ultra 月付', price: 0, renewalOnly: false, subtitle: '自有账号直充', description: 'Grok Ultra 月付直充', features: ['卡密兑换', '自有账号直充', '订单进度可查'] },
 ] as const
-// Retired plans remain readable without silently changing historical purchases.
-export const ORDER_PLANS = [...PLANS, { id: 'pro', productId: 'chatgpt', name: 'Pro', price: 800, renewalOnly: false }] as const
+// Retired or unlisted plans remain readable without being displayed on the storefront.
+export const ORDER_PLANS = [
+  ...PLANS,
+  { id: 'zc-gpt-go', productId: 'chatgpt', name: 'Go', price: 0, renewalOnly: false },
+  { id: 'pro', productId: 'chatgpt', name: 'Pro', price: 800, renewalOnly: false },
+] as const
 export type PlanId = typeof ORDER_PLANS[number]['id']
 export type OrderStatus = 'pending' | 'session' | 'processing' | 'success' | 'failed' | 'cancelled'
 export type DemoOrder = { id: string; plan: PlanId; price: number; createdAt: number; status: OrderStatus; startedAt?: number; outcome?: 'success' | 'failed'; smsPhone?: string; customerEmail?: string | null; refundedCents?: number; platformStatus?: PlatformOrderStatus | null; refundHold?: boolean; redemptionBlocked?: boolean }
 export type OrderAction = 'replace-phone' | 'check' | 'cancel-sms' | 'expire-demo' | 'receive-demo' | 'replace-demo' | 'pay' | 'pay-failed' | 'acquire-phone' | 'submit-success' | 'submit-failed' | 'settle' | 'retry' | 'cancel'
 export const ORDER_LABELS: Record<OrderStatus, string> = { pending: '待付款', session: '待提交凭据', processing: '充值中', success: '已完成', failed: '需重新提交', cancelled: '已关闭' }
 export function orderLabel(order: DemoOrder & { cardPhase?:string; trialPhase?: string; smsCardStatus?: 'locked' | 'used' | 'returned' | 'banned' | 'disabled'; smsClaimUntil?: number; smsDemo?: { expired: boolean; remaining?: number }; manualFulfillment?: boolean; fulfillment?: { paymentExpired?: boolean; rechargeStatus?: string | null } }): string {
-  const refundLabel = confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100))
+  const refundLabel = order.price > 0 ? confirmedRefundLabel(Math.max(order.refundedCents ?? 0, order.platformStatus?.refundedCents ?? 0), Math.round(order.price * 100)) : ''
   if (refundLabel) return refundLabel
   if (order.cardPhase) return ({ready:'待取号',buying:'正在取号',waiting:'等待验证码',used:'卡密已核销',returned:'卡密已退回',review:'待人工核查'} as Record<string,string>)[order.cardPhase] ?? '处理中'
   if (order.smsCardStatus === 'banned') return '卡密已封禁'

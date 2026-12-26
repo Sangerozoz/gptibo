@@ -1,0 +1,85 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opensun-store",
+  "compatibility_date": "2026-09-26",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "PUBLIC_SITE_ORIGIN": "https://shop.opensun.store",
+    "SMS_CARD_ONLY": "true",
+    "SMS_MAX_PRICE": "0.5",
+    "SMS_DAILY_LIMIT": "10",
+    "SMS_DEMO_DISABLED": "true",
+    "ORDER_TESTING_ENABLED": "false",
+    "PARTNER_MODE_ENABLED": "false",
+    "EMAIL_PRODUCTS_ENABLED": "false",
+    "XGIFT_CHECKOUT_ENABLED": "false",
+    "PAYMENT_CHECKOUT_ENABLED": "false",
+    "PAYMENT_TEST_ENABLED": "false",
+    "RECHARGE_CHECKOUT_ENABLED": "false",
+    "ACCOUNT_SUPPLIER_CHECKOUT_ENABLED": "false",
+    "DELIVERY_SUPPLIER_CHECKOUT_ENABLED": "false",
+    "ZOVO_ENV": "production"
+  },
+  "main": "worker/index.ts",
+  "d1_databases": [
+    {
+      "binding": "INTEREST_DB",
+      "database_name": "opensun-admin-prod",
+      "database_id": "7e33112b-b773-4bc3-b899-f48ad31f1579",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "INTEREST_LIMITER",
+      "namespace_id": "8301",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    },
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "8302",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "EXPENSIVE_LIMITER",
+      "namespace_id": "8303",
+      "simple": {
+        "limit": 90,
+        "period": 60
+      }
+    }
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ],
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "routes": [
+    {
+      "pattern": "shop.opensun.store",
+      "custom_domain": true,
+      "zone_name": "opensun.store"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

@@ -8,7 +8,7 @@ export function OrderRecord({ order, onOrders, error }: CheckoutProps) {
   if (!order) return null
   if (order.redemptionBlocked && order.status !== 'success') return <div className="order-service-paused">本订单已由客服处理，无法再次兑换。<br />如有疑问，请联系支持。</div>
   const archived = order.mode !== 'live'
-  const paused = order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100)
+  const paused = order.refundHold || (order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100))
   return <>
     {error && <p role="alert" className="copy-error">{error}</p>}
     {paused && !archived ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <>

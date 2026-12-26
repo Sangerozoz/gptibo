@@ -12,7 +12,7 @@ export function productNameForPlan(plan: string) {
   return isXGiftPlan(plan) ? 'X Premium' : emailProduct(plan)?.name ?? (plan === 'codex-sms-once' ? 'Codex 接码' : 'ChatGPT')
 }
 export function productNameForId(id: string) {
-  return ({ 'x-premium': 'X Premium', chatgpt: 'ChatGPT', 'codex-sms': 'Codex 接码', gemini: 'Gemini Pro', duolingo: '多邻国', gmail: 'Gmail 账号' } as Record<string, string>)[id] ?? id
+  return ({ 'x-premium': 'X Premium', chatgpt: 'ChatGPT', 'gpt-credits': 'GPT / Codex 积分', grok: 'Grok', 'codex-sms': 'Codex 接码', gemini: 'Gemini Pro', duolingo: '多邻国', gmail: 'Gmail 账号' } as Record<string, string>)[id] ?? id
 }
 export type DeliverySummary = { automatic?: boolean; value?: string; instructions?: string; kind: 'link' | 'cdk'; status: 'waiting' | 'draft' | 'sending' | 'unknown' | 'sent'; sentAt: number | null }
 export type AdminDelivery = DeliverySummary & { value: string; instructions: string; version: number; firstAttemptAt: number | null; providerId: string | null; preview: { subject: string; html: string; text: string } | null }

@@ -1,11 +1,12 @@
 export const STOREFRONT_PRODUCTS = [
   { id: 'chatgpt', name: 'ChatGPT' },
+  { id: 'gpt-credits', name: 'GPT / Codex 积分' },
+  { id: 'grok', name: 'Grok' },
   { id: 'gemini', name: 'Gemini Pro' },
   { id: 'duolingo', name: '多邻国' },
   { id: 'x-premium', name: 'X Premium' },
   { id: 'gmail', name: 'Gmail 账号' },
   { id: 'claude', name: 'Claude', upcoming: true },
-  { id: 'grok', name: 'Grok', upcoming: true },
   { id: 'codex-sms', name: 'Codex 接码' },
 ] as const
 

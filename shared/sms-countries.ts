@@ -17,10 +17,31 @@ export const smsCountryCodes = Object.keys(smsCountries) as SmsCountry[]
 export const isSmsCountry = (value: unknown): value is SmsCountry =>
   typeof value === 'string' && Object.hasOwn(smsCountries, value)
 
+// Supplier country slugs, shared so quote lookups and live purchases cannot
+// drift apart.
+export const supplierCountrySlugs = {
+  MX: 'mexico',
+  PL: 'poland',
+  DK: 'denmark',
+  GB: 'england',
+  US: 'usa',
+  DE: 'germany',
+  FR: 'france',
+  AU: 'australia',
+  ES: 'spain',
+  BR: 'brazil',
+  IN: 'india',
+} as const satisfies Record<SmsCountry, string>
+
 // Countries a card may be issued for while SMS_CARD_ONLY is on. The operator
 // picks the country when generating a card; the buyer gets whatever that card
 // carries. Supplier routing lives in worker/redeem.ts.
-export const sellableSmsCountries = ['MX', 'PL', 'DK'] as const satisfies readonly SmsCountry[]
+//
+// The supplier operator is pinned to virtual66, so a country is only sellable
+// while that operator carries the product there. US, AU and IN are listed above
+// but have no virtual66 offer, so issuing a card for them would only produce a
+// card that can never reach a number.
+export const sellableSmsCountries = ['MX', 'PL', 'DK', 'GB', 'DE', 'FR', 'ES', 'BR'] as const satisfies readonly SmsCountry[]
 export type SellableSmsCountry = (typeof sellableSmsCountries)[number]
 export const isSellableSmsCountry = (value: unknown): value is SellableSmsCountry =>
   typeof value === 'string' && (sellableSmsCountries as readonly string[]).includes(value)

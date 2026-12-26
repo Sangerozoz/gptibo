@@ -1,9 +1,12 @@
 import { aiNews } from './ai-news.ts'
+import { accountStatus } from './account-status.ts'
 import { telegramWebhook, retryTelegramInvitations } from './telegram.ts'
 import { reconcileXGift } from './xgift/service.ts'
 import { reconcileDeliverySupplier } from './delivery_supplier/service.ts'
 import type { Env } from './platform.ts'
 import { cardOnly, reconcileCards } from './redeem.ts'
+import { reconcileDc } from './dc.ts'
+import { zovoWebhook } from './zovocard/webhook.ts'
 import { commerce } from './commerce.ts'
 import { paymentNotification, reconcilePayments } from './payments/service.ts'
 import { reconcileRecharge, rechargeWebhook } from './recharge/service.ts'
@@ -26,7 +29,7 @@ async function hash(value: string) {
 
 export default {
   async scheduled(event: { scheduledTime?: number }, env: Env) {
-    if(cardOnly(env))return reconcileCards(env)
+    if(cardOnly(env))return Promise.all([reconcileCards(env), reconcileDc(env)])
     // Telegram's durable queue is independent of supplier reconciliation failures.
     await retryTelegramInvitations(env).catch(() => { console.error('Telegram invitation queue temporarily unavailable') })
     // Reminders run every minute; preserve the existing five-minute reconciliation cadence.
@@ -55,8 +58,10 @@ async function route(request: Request, env: Env): Promise<Response> {
       return error('请求保护服务暂时不可用，请稍后重试。', 503)
     }
     if (url.pathname === '/api/ai-news') return aiNews(request)
+    if (url.pathname === '/api/account-status') return accountStatus(request)
     if (url.pathname === '/api/telegram/webhook') return telegramWebhook(request, env)
     if (url.pathname === '/api/recharge/webhook') return rechargeWebhook(request, env)
+    if (url.pathname === '/api/zovocard/webhook') return zovoWebhook(request, env)
     if (url.pathname === '/api/invoices/notify/alipay') return invoiceNotification(request, env)
     const notification = url.pathname.match(/^\/api\/payments\/notify\/([a-z0-9-]+)$/)
     if (notification) return paymentNotification(request, env, notification[1])
@@ -65,7 +70,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       catch (caught) { return error(caught instanceof ApiError ? caught.message : '统计暂不可用。', caught instanceof ApiError ? caught.status : 503) }
     }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
-    if (url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/partner/') || url.pathname.startsWith('/api/direct-media/') || url.pathname.startsWith('/api/orders') || url.pathname === '/api/catalog') return commerce(request, env)
+    if (url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/partner/') || url.pathname.startsWith('/api/direct-media/') || url.pathname.startsWith('/api/orders') || url.pathname === '/api/catalog' || url.pathname === '/api/dc-cards/verify') return commerce(request, env)
     if (!['/api/interest', '/api/interest/cancel'].includes(url.pathname)) return error('未找到接口。', 404)
     if (request.method !== 'POST') return error('请通过登记表单提交。', 405)
     if (request.headers.get('Origin') !== url.origin) return error('请从本站重新打开表单。', 403)

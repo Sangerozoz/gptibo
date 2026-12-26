@@ -35,7 +35,7 @@ type Modal = {kind:'history';card:Card;usage:Usage[]} | {kind:'generate'} | {kin
 const masked = (card:Card) => (card.prefix || 'SMS')+'••••'+card.suffix
 const date = (time:number) => new Date(time).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
 
-export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}) {
+export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardOnly?:boolean;trialEnabled?:boolean}) {
   const [refresh,setRefresh] = useState(0)
   const [search,setSearch] = useState('')
   const [query,setQuery] = useState(initial)
@@ -114,7 +114,7 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
     e.preventDefault()
     const form=new FormData(e.currentTarget)
     void run(async()=>{
-      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',trial:form.has('trial'),country,totp:String(form.get('totp')),
+      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',trial:trialEnabled===true&&form.has('trial'),country,totp:String(form.get('totp')),
         count:Number(form.get('count')),days:Number(form.get('days')),prefix:String(form.get('prefix')).trim()})
       open({kind:'codes',codes})
       reset()
@@ -295,7 +295,7 @@ export function SmsCards({revision,cardOnly}:{revision:number;cardOnly?:boolean}
               <label className="grid gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off"/></label>
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
-            {!cardOnly && country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，点击取号即提交，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
+            {trialEnabled && !cardOnly && country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，点击取号即提交，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
             <label className="grid gap-2 text-sm">身份验证器动态码
               <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required/>
             </label>

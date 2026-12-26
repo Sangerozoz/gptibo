@@ -29,7 +29,7 @@ export function Checkout({ order, open, onOpenChange, onAction, onOrders, busy, 
       {plan.renewalOnly && <p className="renewal-notice"><Info size={15} />仅支持已有订阅续费，暂不支持新开。</p>}
 
       {error && <p role="alert" className="copy-error">{error}</p>}
-      {order.refundHold || (order.refundedCents ?? 0) >= Math.round(order.price * 100) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
+      {order.refundHold || (order.price > 0 && (order.refundedCents ?? 0) >= Math.round(order.price * 100)) ? <div className="order-service-paused">{order.refundHold ? '售后申请正在处理中，服务暂时暂停。' : '本订单已全额退款。'}<br />可以在下方查看售后进度。</div> : <fieldset disabled={busy} aria-busy={busy} className="checkout-body" style={{ minWidth: 0 }}>
         {order.status === 'pending' && <>
           <CdkPayment key={order.id} order={order} />
           <button className="text-button quiet centered" onClick={() => action('cancel')}>{pendingAction === 'cancel' ? '正在关闭订单…' : '暂不购买，关闭此订单'}</button>

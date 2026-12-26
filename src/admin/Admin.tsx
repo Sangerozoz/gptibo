@@ -1,7 +1,8 @@
 import { FiveSimService } from './FiveSimService'
+import { ZovoCardService } from './ZovoCardService'
 import Channels from './Channels'
 import { SmsCards } from './SmsCards'
-import { ProcurementRisk } from './ProcurementRisk'
+import { DcCards } from './DcCards'
 import { AdminSelect } from './AdminSelect'
 import TicketWorkspace from '@/components/ticket-workspace'
 import { StoreSettingsPage, CategoryAdminPage, ProductAdminPage } from './DirectStorePages'
@@ -55,13 +56,13 @@ const time = (value: number | string) => new Date(typeof value === 'string' && !
 const productName = (plan: string) => emailProduct(plan) ? productNameForId(emailProduct(plan)!.productId) : productNameForPlan(plan)
 const viewIcons: Record<string, LucideIcon> = {
   overview: LayoutDashboard, 'store-settings': Package, contacts: MessageCircle,
-  categories: LayoutDashboard, products: Package, 'sms-cards': KeyRound, interest: Mail,
+  categories: LayoutDashboard, products: Package, 'sms-cards': KeyRound, 'dc-cards': KeyRound, interest: Mail,
   orders: ClipboardList, refunds: ShieldCheck, customers: Users,
   visitors: ChartNoAxesCombined, accounting: ChartNoAxesCombined,
   partners: Users, tickets: MessageCircle, invoices: FileText,
   channels: KeyRound, integrations: Plug, security: ShieldCheck,
 }
-type Session = { cardOnly?:boolean; authenticated: boolean; configured: boolean; mailReady: boolean; username?: string; partnerModeEnabled?: boolean; devMode?: boolean }
+type Session = { cardOnly?:boolean; trialEnabled?:boolean; authenticated: boolean; configured: boolean; mailReady: boolean; username?: string; partnerModeEnabled?: boolean; devMode?: boolean }
 type Overview = { stats: { total: number; pending: number; active: number; completed: number }; recent: ServerOrder[] }
 type Detail = { order: ServerOrder & { platformStatus: PlatformOrderStatus | null; rechargeCredential?: RechargeCredential }; events: { id: string; actor: string; action: string; note: string; to_status: string; created_at: number }[] }
 function SettlementBadge({ status }: { status?: 'pending' | 'paid' | null }) {
@@ -96,13 +97,28 @@ function OrdersPage({ revision, onSelect }: { revision: number; onSelect: (id: s
     ...Object.entries(ORDER_LABELS).map(([value, label]) => ({ value, label: value === 'session' ? '待交付 / 待提交资料' : value === 'processing' ? '处理中' : label })),
   ]} /><AdminSelect label="商品套餐" value={plan} onChange={v => { setPlan(v); setPage(1) }} options={[
     { value: '', label: '全部套餐' },
-    { value: 'plus', label: 'Plus' },
-    { value: 'pro-5x', label: 'Pro 5×' },
-    { value: 'pro-20x', label: 'Pro 20×' },
-    { value: 'pro-25x', label: 'Pro 25×' },
+    { value: 'zc-gpt-plus', label: 'ChatGPT Plus' },
+    { value: 'zc-gpt-pro5x', label: 'ChatGPT Pro 5×' },
+    { value: 'zc-gpt-pro20x', label: 'ChatGPT Pro 20×' },
+    { value: 'zc-gpt-pro50x', label: 'ChatGPT Pro 50×' },
+    { value: 'zc-gpt-go', label: 'ChatGPT Go（隐藏）' },
+    { value: 'zc-gpt-credit250', label: 'GPT 积分 · 250' },
+    { value: 'zc-gpt-credit500', label: 'GPT 积分 · 500' },
+    { value: 'zc-gpt-credit1000', label: 'GPT 积分 · 1000' },
+    { value: 'zc-gpt-credit2500', label: 'GPT 积分 · 2500' },
+    { value: 'zc-gpt-credit5000', label: 'GPT 积分 · 5000' },
+    { value: 'zc-gpt-credit25000', label: 'GPT 积分 · 25000' },
+    { value: 'zc-grok-plus', label: 'Grok Plus 月付' },
+    { value: 'zc-grok-premium', label: 'Grok Premium 月付' },
+    { value: 'zc-grok-super', label: 'Grok Super 月付' },
+    { value: 'zc-grok-ultra', label: 'Grok Ultra 月付' },
     { value: 'gemini-pro-18m', label: 'Gemini Pro 18 个月' },
     { value: 'duolingo-12m', label: '多邻国 1 年' },
     { value: 'codex-sms-once', label: 'Codex 接码' },
+    { value: 'plus', label: 'Plus（历史）' },
+    { value: 'pro-5x', label: 'Pro 5×（历史）' },
+    { value: 'pro-20x', label: 'Pro 20×（历史）' },
+    { value: 'pro-25x', label: 'Pro 25×（历史）' },
   ]} /><Button type="submit" variant="outline">查询</Button></form><Feedback error={error} loading={loading} data={data} />{data && <>{data.orders.length ? <OrderTable orders={data.orders} onSelect={onSelect} /> : <div className="admin-empty"><Search size={25} /><h3>没有符合条件的订单</h3><p>试试其他订单号或筛选条件。</p></div>}<Pagination page={page} total={data.total} onChange={setPage} /></>}</section>
 }
 function OrderDetail({ id, onClose, onUpdated }: { id: string; onClose: () => void; onUpdated: () => void }) {
@@ -155,10 +171,10 @@ function InterestPage({ revision }: { revision: number }) {
   return <section className="admin-panel"><div className="admin-panel-title"><h2>上线提醒登记</h2><span>上线通知尚未启用 · 仅保存登记</span></div><Feedback error={error} loading={loading} data={data} />{data && <><div className="admin-table-scroll"><table className="admin-table"><thead><tr><th>邮箱</th><th>关注商品</th><th>登记时间</th><th>邮箱状态</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}><td>{row.email}</td><td>{row.product === 'claude' ? 'Claude' : 'Grok'}</td><td>{time(row.created_at)}</td><td><span className="admin-pill">未验证</span></td></tr>)}</tbody></table>{!data.rows.length && <div className="admin-empty"><Mail size={25} /><h3>暂无登记</h3><p>用户提交的上线提醒会保存在这里。</p></div>}</div><Pagination page={page} total={data.total} onChange={setPage} /></>}<p className="admin-panel-footnote">邮箱仅用于用户同意的商品上线通知。用户取消后，登记会从此处移除。</p></section>
 }
 function IntegrationsPage({ revision }: { revision: number }) {
-  return <div className="integration-workspace"><PaymentChannelsPanel revision={revision} /><div className="integration-services"><RechargeIntegrationsPage revision={revision} />{['localhost', '127.0.0.1'].includes(location.hostname) && <ProcurementRisk revision={revision} />}<XGiftPanel revision={revision} /><GmailSupplierPanel revision={revision} /></div></div>
+  return <div className="integration-workspace"><PaymentChannelsPanel revision={revision} /><div className="integration-services"><RechargeIntegrationsPage revision={revision} /></div></div>
 }
 function RechargeIntegrationsPage({ revision }: { revision: number }) {
-  const { data, error, loading } = useResource<{ integrations: { resend: boolean; alipay: boolean; supplier: boolean; supplierCheckout: boolean; fivesim: boolean | null } }>('/api/admin/overview', revision)
+  const { data, error, loading } = useResource<{ integrations: { resend: boolean; alipay: boolean; supplier: boolean; supplierCheckout: boolean; fivesim: boolean | null; zovocard?: boolean | null; zovocardEnv?: 'sandbox' | 'production' } }>('/api/admin/overview', revision)
   const [reconciling, setReconciling] = useState(false); const [result, setResult] = useState(''); const [syncError, setSyncError] = useState('')
   type Check = { state: '检测中' | '已连接' | '权限受限' | '连接异常' | '未配置'; note?: string; revision: number }
   const [checks, setChecks] = useState<Record<string, Check>>({})
@@ -198,7 +214,7 @@ function RechargeIntegrationsPage({ revision }: { revision: number }) {
         <span role="status" className={`connection-state ${tone}`}>{state}</span>
         <Button variant="outline" aria-label={`检测 ${name} 连接`} disabled={loading || !ready || state === '检测中'} onClick={() => void check(id)}>检测连接</Button>
       </div>
-    })}<FiveSimService key={revision} configured={error ? null : data?.integrations.fivesim} /></div>
+    })}<FiveSimService key={revision} configured={error ? null : data?.integrations.fivesim} /><ZovoCardService key={'zovo-' + revision} configured={error ? null : data?.integrations.zovocard} envMode={data?.integrations.zovocardEnv} /><XGiftPanel revision={revision} /><GmailSupplierPanel revision={revision} /></div>
   </section>
 }
 export default function Admin() {
@@ -272,5 +288,5 @@ export default function Admin() {
   const visibleGroups = getAdminNavigation(Boolean(session.partnerModeEnabled), ['localhost', '127.0.0.1'].includes(location.hostname),session.cardOnly)
   const visibleViews = visibleGroups.flatMap(group => group.items)
   const current = visibleViews.find(v => v.id === view) ?? visibleViews[0]
-  return <div className="admin-shell"><aside className="admin-sidebar"><a className="admin-brand" href="/admin">{ownerLogo ? <img src={ownerLogo} alt="" width="26" height="26" /> : <BrandMark />}<strong>{ownerName}</strong></a><nav aria-label="后台导航">{visibleGroups.map(group => <div className="admin-nav-group" role="group" aria-labelledby={'admin-nav-' + group.id} key={group.id}><span className="admin-nav-group-label" id={'admin-nav-' + group.id}>{group.label}</span><div className="admin-nav-group-items">{group.items.map(item => { const Icon = viewIcons[item.id]; return <Button variant="ghost" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}><Icon size={17} />{item.label}</Button> })}</div></div>)}</nav><div className="admin-sidebar-bottom"><span><ShieldCheck size={15} />{session.username}</span>{!session.devMode && <Button variant="ghost" onClick={() => void logout()} disabled={busy}><LogOut size={15} />退出登录</Button>}</div></aside><div className="admin-workspace"><header className="admin-topbar"><span>{ownerName} / {current.label}</span><div><a href={storefrontUrl} target="_blank" rel="noopener noreferrer">查看前台 <ArrowUpRight size={14} /></a><Button variant="ghost" size="icon" aria-label={dark ? '切换亮色模式' : '切换暗色模式'} onClick={() => setDark(v => !v)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</Button></div></header><main className="admin-main">{session.devMode && <div className="admin-dev-notice" role="status">本地开发模式：已跳过邮箱和 2FA 登录。仅供本机预览。</div>}<div className="admin-page-heading"><div><span>WORKSPACE</span><h1 ref={heading} tabIndex={-1}>{current.label}</h1><p>{view === 'sms-cards' ? '按国家生成 Codex 接码卡密，查看使用状态和关联订单。' : view === 'channels' ? '只读查询供应商数据，不会下单、扣款或修改商城库存。' : view === 'orders' ? '从创建到完成，查看订单与处理记录。' : view === 'store-settings' ? '维护前台显示的店铺名称和 Logo。' : view === 'categories' ? '新增、排序、改名和停用前台分类。' : view === 'products' ? '编辑商品信息、上下架、套餐与售价。' : view === 'accounting' ? '筛选订单查看净利润，按清账周期保存统计。' : view === 'invoices' ? '管理代理开票申请与手续费收款，登记平台提交进度。' : view === 'customers' ? '查看全部客户的会员账号、到期时间与续费记录。' : view === 'contacts' ? '设置平台商店向客户展示的联系方式。' : view === 'integrations' ? '管理收款方式、平台手续费与业务服务。' : '基于服务器记录，了解服务与订单进展。'}</p></div><Button variant="outline" onClick={() => { setRevision(v => v + 1); void checkSession() }}><RefreshCw size={15} />刷新</Button></div>{session.partnerModeEnabled && <TicketAlerts onOpen={() => setView('tickets')} onRefunds={() => { setView('refunds'); setRevision(v => v + 1) }} />}<Feedback error={sessionError} />{view === 'tickets' && <TicketWorkspace admin revision={revision} onOrder={setDetail} />}{current.id === 'channels' && <Channels revision={revision} />}{view === 'security' && <SecurityPage revision={revision} />}{view === 'overview' && <OverviewPage revision={revision} partnerModeEnabled={session.partnerModeEnabled !== false} onSelect={setDetail} onOrders={() => setView('orders')} onVisitors={() => setView('visitors')} />}{view === 'orders' && <OrdersPage revision={revision} onSelect={setDetail} />}{view === 'refunds' && <RefundsPage revision={revision} />}{view === 'store-settings' && <StoreSettingsPage revision={revision} onUpdated={() => setRevision(v => v + 1)} />}{view === 'categories' && <CategoryAdminPage revision={revision} onUpdated={() => setRevision(v => v + 1)} />}{current.id === 'sms-cards' && <SmsCards cardOnly={session.cardOnly} revision={revision} />}{view === 'products' && <ProductAdminPage revision={revision} onUpdated={() => setRevision(v => v + 1)} partnerModeEnabled={session.partnerModeEnabled !== false} />}{view === 'interest' && <InterestPage revision={revision} />}{view === 'contacts' && <SupportContactsPanel endpoint="/api/admin/support-contacts" revision={revision} />}{view === 'integrations' && <IntegrationsPage revision={revision} />}{view === 'partners' && <PartnersPage revision={revision} />}{view === 'visitors' && <AdminVisitorsPage revision={revision} />}{view === 'accounting' && <AccountingPage revision={revision} />}{view === 'invoices' && <InvoiceWorkspace admin revision={revision} />}{view === 'customers' && <CustomerManagement admin revision={revision} />}</main></div>{detail && <OrderDetail key={detail} id={detail} onClose={() => setDetail(undefined)} onUpdated={() => setRevision(v => v + 1)} />}</div>
+  return <div className="admin-shell"><aside className="admin-sidebar"><a className="admin-brand" href="/admin">{ownerLogo ? <img src={ownerLogo} alt="" width="26" height="26" /> : <BrandMark />}<strong>{ownerName}</strong></a><nav aria-label="后台导航">{visibleGroups.map(group => <div className="admin-nav-group" role="group" aria-labelledby={'admin-nav-' + group.id} key={group.id}><span className="admin-nav-group-label" id={'admin-nav-' + group.id}>{group.label}</span><div className="admin-nav-group-items">{group.items.map(item => { const Icon = viewIcons[item.id]; return <Button variant="ghost" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}><Icon size={17} />{item.label}</Button> })}</div></div>)}</nav><div className="admin-sidebar-bottom"><span><ShieldCheck size={15} />{session.username}</span>{!session.devMode && <Button variant="ghost" onClick={() => void logout()} disabled={busy}><LogOut size={15} />退出登录</Button>}</div></aside><div className="admin-workspace"><header className="admin-topbar"><span>{ownerName} / {current.label}</span><div><a href={storefrontUrl} target="_blank" rel="noopener noreferrer">查看前台 <ArrowUpRight size={14} /></a><Button variant="ghost" size="icon" aria-label={dark ? '切换亮色模式' : '切换暗色模式'} onClick={() => setDark(v => !v)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</Button></div></header><main className="admin-main">{session.devMode && <div className="admin-dev-notice" role="status">本地开发模式：已跳过邮箱和 2FA 登录。仅供本机预览。</div>}<div className="admin-page-heading"><div><span>WORKSPACE</span><h1 ref={heading} tabIndex={-1}>{current.label}</h1><p>{view === 'sms-cards' ? '按国家生成 Codex 接码卡密，查看使用状态和关联订单。' : view === 'dc-cards' ? '按商品与档位生成直充卡密，查看兑换、核销与关联订单。' : view === 'channels' ? '只读查询供应商数据，不会下单、扣款或修改商城库存。' : view === 'orders' ? '从创建到完成，查看订单与处理记录。' : view === 'store-settings' ? '维护前台显示的店铺名称和 Logo。' : view === 'categories' ? '新增、排序、改名和停用前台分类。' : view === 'products' ? '编辑商品信息、上下架、套餐与售价。' : view === 'accounting' ? '筛选订单查看净利润，按清账周期保存统计。' : view === 'invoices' ? '管理代理开票申请与手续费收款，登记平台提交进度。' : view === 'customers' ? '查看全部客户的会员账号、到期时间与续费记录。' : view === 'contacts' ? '设置平台商店向客户展示的联系方式。' : view === 'integrations' ? '管理收款方式、平台手续费与业务服务。' : '基于服务器记录，了解服务与订单进展。'}</p></div><Button variant="outline" onClick={() => { setRevision(v => v + 1); void checkSession() }}><RefreshCw size={15} />刷新</Button></div>{session.partnerModeEnabled && <TicketAlerts onOpen={() => setView('tickets')} onRefunds={() => { setView('refunds'); setRevision(v => v + 1) }} />}<Feedback error={sessionError} />{view === 'tickets' && <TicketWorkspace admin revision={revision} onOrder={setDetail} />}{current.id === 'channels' && <Channels revision={revision} />}{view === 'security' && <SecurityPage revision={revision} />}{view === 'overview' && <OverviewPage revision={revision} partnerModeEnabled={session.partnerModeEnabled !== false} onSelect={setDetail} onOrders={() => setView('orders')} onVisitors={() => setView('visitors')} />}{view === 'orders' && <OrdersPage revision={revision} onSelect={setDetail} />}{view === 'refunds' && <RefundsPage revision={revision} />}{view === 'store-settings' && <StoreSettingsPage revision={revision} onUpdated={() => setRevision(v => v + 1)} />}{view === 'categories' && <CategoryAdminPage revision={revision} onUpdated={() => setRevision(v => v + 1)} />}{current.id === 'sms-cards' && <SmsCards cardOnly={session.cardOnly} trialEnabled={session.trialEnabled} revision={revision} />}{current.id === 'dc-cards' && <DcCards revision={revision} onOrder={setDetail} />}{view === 'products' && <ProductAdminPage revision={revision} onUpdated={() => setRevision(v => v + 1)} partnerModeEnabled={session.partnerModeEnabled !== false} />}{view === 'interest' && <InterestPage revision={revision} />}{view === 'contacts' && <SupportContactsPanel endpoint="/api/admin/support-contacts" revision={revision} />}{view === 'integrations' && <IntegrationsPage revision={revision} />}{view === 'partners' && <PartnersPage revision={revision} />}{view === 'visitors' && <AdminVisitorsPage revision={revision} />}{view === 'accounting' && <AccountingPage revision={revision} />}{view === 'invoices' && <InvoiceWorkspace admin revision={revision} />}{view === 'customers' && <CustomerManagement admin revision={revision} />}</main></div>{detail && <OrderDetail key={detail} id={detail} onClose={() => setDetail(undefined)} onUpdated={() => setRevision(v => v + 1)} />}</div>
 }

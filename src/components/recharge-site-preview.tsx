@@ -61,17 +61,44 @@ export function RechargeSitePreview() {
   }, [scene.dark])
   useLayoutEffect(() => { document.documentElement.dataset.guideRunning = String(scene.running) }, [scene.running])
   useEffect(() => {
+    // Scroll only inside this preview iframe (never call scrollIntoView, which
+    // bubbles out of iframes and hijacks the parent page's scroll position).
+    const scrollWithinPreview = (target: Element, block: 'center' | 'nearest') => {
+      const behavior: ScrollBehavior = scene.reduced ? 'instant' : 'smooth'
+      const scroller = target.closest<HTMLElement>('.flow-popup')
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+        const sRect = scroller.getBoundingClientRect()
+        const tRect = target.getBoundingClientRect()
+        const topInScroller = scroller.scrollTop + (tRect.top - sRect.top)
+        if (block === 'center') {
+          scroller.scrollTo({ top: Math.max(0, topInScroller - (scroller.clientHeight - tRect.height) / 2), behavior })
+        } else if (tRect.top < sRect.top) {
+          scroller.scrollTo({ top: Math.max(0, topInScroller - 12), behavior })
+        } else if (tRect.bottom > sRect.bottom) {
+          scroller.scrollTo({ top: Math.max(0, topInScroller - scroller.clientHeight + tRect.height + 12), behavior })
+        }
+        return
+      }
+      const rect = target.getBoundingClientRect()
+      if (block === 'center') {
+        window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - (window.innerHeight - rect.height) / 2), behavior })
+      } else if (rect.top < 0) {
+        window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - 12), behavior })
+      } else if (rect.bottom > window.innerHeight) {
+        window.scrollTo({ top: Math.max(0, window.scrollY + rect.bottom - window.innerHeight + 12), behavior })
+      }
+    }
     if (scene.view !== 'package') {
       if (scene.view !== 'session') return
       const frame = requestAnimationFrame(() => {
         const target = document.querySelector(scene.phase >= 2 ? '.live-session-form .primary-action' : '#live-session')
-        target?.scrollIntoView({ block: 'nearest', behavior: scene.reduced ? 'instant' : 'smooth' })
+        if (target) scrollWithinPreview(target, 'nearest')
       })
       return () => cancelAnimationFrame(frame)
     }
     const frame = requestAnimationFrame(() => {
       const target = scene.phase >= 3 ? document.querySelector('.summary-cta') : scene.phase >= 1 || scene.reduced ? document.querySelector('.plan-options') : null
-      if (target) target.scrollIntoView({ block: 'center', behavior: scene.reduced ? 'instant' : 'smooth' })
+      if (target) scrollWithinPreview(target, 'center')
       else window.scrollTo({ top: 0, behavior: 'instant' })
     })
     return () => cancelAnimationFrame(frame)

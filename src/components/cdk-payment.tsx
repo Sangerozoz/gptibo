@@ -17,18 +17,49 @@ export function CdkPayment({ order, redeem }: { order: ServerOrder; redeem?: (co
   </div>
 }
 
-export function SmsCodeForm({ redeem, singleTest, hint, disabled, label = '确认兑换' }: { redeem: (code: string) => void; singleTest?: boolean; hint?: string; disabled?: boolean; label?: string }) {
+export function SmsCodeForm({
+  redeem,
+  singleTest,
+  hint,
+  disabled,
+  label = '确认兑换',
+  fieldLabel = '单次接码卡密',
+  placeholder = '请输入接码卡密',
+  error,
+  onClearError,
+}: {
+  redeem: (code: string) => void | boolean | Promise<void | boolean>
+  singleTest?: boolean
+  hint?: string
+  disabled?: boolean
+  label?: string
+  fieldLabel?: string
+  placeholder?: string
+  error?: string
+  onClearError?: () => void
+}) {
   const [code, setCode] = useState('')
-  return <form className="grid gap-4" onSubmit={event => {
+  return <form className="grid gap-4" onSubmit={async event => {
     event.preventDefault()
     if (!disabled && code.trim()) {
-      redeem(code.trim())
-      setCode('')
+      const ok = await redeem(code.trim())
+      if (ok !== false) setCode('')
     }
   }}>
     <div className="field-group">
-      <label htmlFor="checkout-code">单次接码卡密</label>
-      <Input id="checkout-code" placeholder="请输入接码卡密" autoComplete="off" spellCheck={false} disabled={disabled} value={code} onChange={event => setCode(event.target.value)} required />
+      <label htmlFor="checkout-code">{fieldLabel}</label>
+      <Input
+        id="checkout-code"
+        placeholder={placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        aria-invalid={Boolean(error)}
+        value={code}
+        onChange={event => { setCode(event.target.value); if (error) onClearError?.() }}
+        required
+      />
+      {error && <p role="alert" style={{ color: 'var(--destructive)', marginTop: 6 }}>{error}</p>}
       <p>{hint ?? (singleTest?'验卡不扣费。未收到验证码且已确认退号，可用原卡继续取号。':'收到验证码后核销，整单超时未收码可再次使用原卡密。')}</p>
     </div>
     <Button className="primary-action" type="submit" disabled={disabled || !code.trim()}>{label}</Button>

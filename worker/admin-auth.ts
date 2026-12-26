@@ -55,9 +55,9 @@ async function reserveAttempt(env: Env, key: string, now: number, maximum: numbe
 }
 export async function authRoute(request: Request, env: Env, path: string) {
   if (path === '/api/admin/session' && request.method === 'GET') {
-    if (localDevAdmin(request, env)) return json({ configured: true, authenticated: true, devMode: true, mailReady: mailReady(env), username: env.ADMIN_USERNAME || 'local-admin', partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' })
+    if (localDevAdmin(request, env)) return json({ configured: true, authenticated: true, devMode: true, mailReady: mailReady(env), username: env.ADMIN_USERNAME || 'local-admin', partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false', trialEnabled: env.SMS_TRIAL_ENABLED === 'true' })
     if (!configured(env)) return json({ configured: false, authenticated: false, mailReady: mailReady(env), partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' })
-    try { const expiresAt = await requireAdmin(request, env); return json({ configured: true, authenticated: true, expiresAt, serverTime: Date.now(), cardOnly:env.SMS_CARD_ONLY==='true'&&env.ORDER_TESTING_ENABLED!=='true', mailReady: mailReady(env), username: env.ADMIN_USERNAME, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }) }
+    try { const expiresAt = await requireAdmin(request, env); return json({ configured: true, authenticated: true, expiresAt, serverTime: Date.now(), cardOnly:env.SMS_CARD_ONLY==='true'&&env.ORDER_TESTING_ENABLED!=='true', mailReady: mailReady(env), username: env.ADMIN_USERNAME, partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false', trialEnabled: env.SMS_TRIAL_ENABLED === 'true' }) }
     catch (e) { if (e instanceof ApiError && e.status === 401) return json({ configured: true, authenticated: false, mailReady: mailReady(env), partnerModeEnabled: env.PARTNER_MODE_ENABLED !== 'false' }); throw e }
   }
   if (path === '/api/admin/login/email-code' && request.method === 'POST') {

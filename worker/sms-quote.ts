@@ -1,20 +1,8 @@
 import { ApiError, body, json, type Env } from './platform.ts'
 import type { Order } from './order-state.ts'
 import { fivesimPrices } from './fivesim/client.ts'
+import { supplierCountrySlugs } from '../shared/sms-countries.ts'
 
-const regions = {
-  MX: 'mexico',
-  PL: 'poland',
-  DK: 'denmark',
-  GB: 'england',
-  US: 'usa',
-  DE: 'germany',
-  FR: 'france',
-  AU: 'australia',
-  ES: 'spain',
-  BR: 'brazil',
-  IN: 'india',
-}
 async function enabled(env: Env) {
   return (
     (
@@ -56,7 +44,7 @@ export async function smsQuote(env: Env, o: Order) {
     throw new ApiError('仅限验卡后等待领取首号的订单查询。', 409)
   if (!(await enabled(env))) return json({ enabled: false })
   const quotes = Object.values(
-    await fivesimPrices(env, regions[o.demo_country], 'openai'),
+    await fivesimPrices(env, supplierCountrySlugs[o.demo_country], 'openai'),
   )
   const available = quotes.filter((q) => q.count > 0)
   return json({

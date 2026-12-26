@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Feedback } from '@/components/workspace-loading'
@@ -8,17 +9,57 @@ import { useResource } from '@/lib/use-resource'
 type Config = { configured: boolean; checkoutEnabled: boolean; goodsId: number | null; maxCostCents: number | null }
 type Goods = { goodsId: number; name: string; priceCents: number; stock: number; enabled: boolean }
 export function GmailSupplierPanel({ revision }: { revision: number }) {
-  const config = useResource<Config>('/api/admin/account_supplier', revision)
-  return <section className="admin-panel"><div className="admin-panel-title"><h2>Gmail 自动采购</h2><span>付款确认后采购 · 邮件交付</span></div>
-    <Feedback error={config.error} loading={config.loading} data={config.data} shape="compact" />
-    {config.data && <p className="admin-subtle">接口凭据：{config.data.configured ? '已配置' : '未配置'} · 自动购买：{config.data.checkoutEnabled ? '已启用' : '未启用'} · 成本上限：{config.data.maxCostCents !== null ? `¥${(config.data.maxCostCents / 100).toFixed(2)}` : '未设置'}</p>}
-    {config.data?.configured && config.data.goodsId && <SupplierGoods id={config.data.goodsId} revision={revision} />}
-    <p className="admin-panel-footnote">售价在商品管理中调整，代理拿货价在代理管理中调整。采购超时只查询原采购单，不重复下单；进价超过成本上限或库存不足时暂停新购买。</p>
-  </section>
-}
-function SupplierGoods({ id, revision }: { id: number; revision: number }) {
-  const product = useResource<Goods>(`/api/admin/account_supplier/goods/${id}`, revision)
-  return <><Feedback error={product.error} loading={product.loading} data={product.data} shape="compact" />{product.data && <p>{product.data.goodsId} · {product.data.name}<br />当前进价 ¥{(product.data.priceCents / 100).toFixed(2)} · 库存 {product.data.stock} · {product.data.enabled ? '供应商在售' : '供应商已停售'}</p>}</>
+  const [tick, setTick] = useState(0)
+  const [goods, setGoods] = useState<Goods>()
+  const [goodsBusy, setGoodsBusy] = useState(false)
+  const [goodsError, setGoodsError] = useState('')
+  const config = useResource<Config>('/api/admin/account_supplier', revision + tick)
+  const data = config.data
+  const state = config.loading && !data ? '读取中' : config.error ? '连接异常' : !data?.configured ? '未配置' : data.checkoutEnabled ? '已启用' : '已配置'
+  const tone = state === '已启用' ? 'is-ready' : state === '连接异常' ? 'is-error' : state === '已配置' ? 'is-pending' : ''
+  const detail = config.error
+    ? config.error
+    : data
+      ? `自动购买：${data.checkoutEnabled ? '已启用' : '未启用'} · 成本上限：${data.maxCostCents !== null ? `¥${(data.maxCostCents / 100).toFixed(2)}` : '未设置'}`
+      : '付款确认后采购 · 邮件交付'
+
+  async function checkGoods() {
+    if (!data?.goodsId || goodsBusy) return
+    setGoodsBusy(true)
+    setGoodsError('')
+    try {
+      setGoods(await api<Goods>(`/api/admin/account_supplier/goods/${data.goodsId}`))
+    } catch (e) {
+      setGoodsError(errorMessage(e))
+    } finally {
+      setGoodsBusy(false)
+    }
+  }
+
+  return (
+    <div style={{ flexWrap: 'wrap' }}>
+      <div className="integration-service-icon"><Mail size={19} /></div>
+      <div className="integration-service-copy">
+        <h3>Gmail 自动采购</h3>
+        <p>{detail}</p>
+      </div>
+      <span role="status" className={`connection-state ${tone}`}>{state}</span>
+      <Button variant="outline" disabled={config.loading} onClick={() => setTick(v => v + 1)}>
+        {config.loading ? '刷新中…' : '刷新状态'}
+      </Button>
+      {data?.configured && data.goodsId && (
+        <Button variant="outline" disabled={goodsBusy} onClick={() => void checkGoods()}>
+          {goodsBusy ? '查询中…' : '查询库存'}
+        </Button>
+      )}
+      {goodsError && <p role="alert" className="admin-error" style={{ flexBasis: '100%' }}>{goodsError}</p>}
+      {goods && (
+        <p role="status" style={{ flexBasis: '100%' }}>
+          {goods.goodsId} · {goods.name} · 当前进价 ¥{(goods.priceCents / 100).toFixed(2)} · 库存 {goods.stock} · {goods.enabled ? '供应商在售' : '供应商已停售'}
+        </p>
+      )}
+    </div>
+  )
 }
 type Purchase = { state: string; goodsId: number; supplierOrder: string | null; actualCostCents: number | null; maxCostCents: number; updatedAt: number }
 export function GmailOrderPanel({ id, revision, orderVersion, onSaved }: { id: string; revision: number; orderVersion: number; onSaved: () => void }) {

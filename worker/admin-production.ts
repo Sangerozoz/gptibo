@@ -15,7 +15,7 @@ async function handle(request: Request, env: Env) {
   if (!read && request.headers.get('Origin') !== origin) return error(403)
   if (path === '/') return Response.redirect(origin + '/admin', 302)
   if (read && (/^\/admin(?:\/[a-zA-Z0-9_-]*)*$/.test(path) || /^\/assets\/[\w.-]+\.(js|css|woff2|png|svg)$/.test(path) ||
-      ['/email-logo.png','/favicon.svg','/logo.svg','/icons.svg','/brands/openai.svg','/brands/codex.svg'].includes(path))) {
+      ['/email-logo.png','/favicon.svg','/logo.svg','/icons.svg','/brands/openai.svg','/brands/codex.svg','/brands/grok.svg'].includes(path))) {
     return env.ASSETS.fetch(request)
   }
   if (!path.startsWith('/api/')) return error(404)

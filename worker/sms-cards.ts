@@ -1,6 +1,6 @@
 import { singleTestAuth } from './channels.ts'
 import { fivesimCheck } from './fivesim/client.ts'
-import { isSmsCountry, isSellableSmsCountry, type SmsCountry } from '../shared/sms-countries.ts'
+import { isSmsCountry, isSellableSmsCountry, sellableSmsCountries, smsCountries, type SmsCountry } from '../shared/sms-countries.ts'
 import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
@@ -95,7 +95,7 @@ export async function smsCards(request: Request, env: Env) {
   }
   if (data.action==='generate') {
     const {country,count,days}=data
-    if(env.SMS_CARD_ONLY==='true'&&(!isSellableSmsCountry(country)||data.trial))throw new ApiError('当前仅可生成墨西哥、波兰、丹麦的正式卡密。')
+    if(env.SMS_CARD_ONLY==='true'&&(!isSellableSmsCountry(country)||data.trial))throw new ApiError('当前仅可生成'+sellableSmsCountries.map(code=>smsCountries[code].name).join('、')+'的正式卡密。')
     if (!isSmsCountry(country)) throw new ApiError('请选择支持的接码国家。')
     if (typeof count!=='number'||!Number.isInteger(count)||count<1||count>100 ||
         typeof days!=='number'||!Number.isInteger(days)||days<1||days>3650)
@@ -105,6 +105,9 @@ export async function smsCards(request: Request, env: Env) {
     const key=await cardKey(env), prefix=data.prefix.toUpperCase()
     await confirmRiskChange(env,data.totp)
     const trial=data.trial===true
+    // The test card is a development aid. Refuse it unless the deployment opts in
+    // explicitly, so a production admin can never issue one.
+    if(trial && env.SMS_TRIAL_ENABLED!=='true') throw new ApiError('当前环境未开启真实取号测试。',403)
     if(trial && (count!==1 || country!=='MX' || env.SMS_DEMO_DISABLED!=='true')) throw new ApiError('单次测试仅支持 1 张墨西哥卡密。')
     if(trial && await db.prepare('SELECT slot FROM local_single_test').first()) throw new ApiError('已生成过本次测试卡，不允许重复授权。',409)
     const channels=trial ? (await db.prepare("SELECT id FROM api_channels WHERE base='https://5sim.net/v1'").all<{id:string}>()).results : []

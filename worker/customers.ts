@@ -58,7 +58,7 @@ export async function customerRoutes(request:Request,env:Env,url:URL,admin=false
       db.prepare(`SELECT COUNT(*) total FROM (${filtered})`).bind(...values),
       db.prepare(`SELECT COUNT(*) customers,(SELECT COUNT(*) FROM crm_accounts a JOIN (${filtered}) f ON f.id=a.customer_id) accounts,(SELECT COUNT(*) FROM crm_accounts a JOIN (${filtered}) f ON f.id=a.customer_id JOIN crm_subscriptions s ON s.id=a.current_subscription_id WHERE s.expires_at>? AND s.expires_at<=?) soon,(SELECT COUNT(*) FROM crm_accounts a JOIN (${filtered}) f ON f.id=a.customer_id JOIN crm_subscriptions s ON s.id=a.current_subscription_id WHERE s.expires_at<=?) expired,(SELECT COALESCE(SUM(s.paid_cents),0) FROM crm_subscriptions s JOIN crm_accounts a ON a.id=s.account_id JOIN (${filtered}) f ON f.id=a.customer_id) paid_cents FROM (${filtered})`).bind(...values,...values,now,soon,...values,now,...values,...values),
     ]) as {results:unknown[]}[]
-    const plans=(await db.prepare("SELECT id,name FROM catalog_plans WHERE product_id='chatgpt' AND id IN ('plus','pro-5x','pro-20x','pro-25x') ORDER BY rowid").all()).results
+    const plans=(await db.prepare("SELECT id,name FROM catalog_plans WHERE product_id IN ('chatgpt','gpt-credits','grok') AND (enabled=1 OR id IN ('plus','pro-5x','pro-20x','pro-25x')) ORDER BY rowid").all()).results
     const partners=admin?(await db.prepare('SELECT id,name FROM partners ORDER BY name').all()).results:[]
     return json({customers:result[0].results,total:(result[1].results[0] as {total:number}).total,stats:result[2].results[0],plans,partners,page,asOf:now})
   }

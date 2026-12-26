@@ -20,7 +20,8 @@
     "PAYMENT_TEST_ENABLED": "false",
     "RECHARGE_CHECKOUT_ENABLED": "false",
     "ACCOUNT_SUPPLIER_CHECKOUT_ENABLED": "false",
-    "DELIVERY_SUPPLIER_CHECKOUT_ENABLED": "false"
+    "DELIVERY_SUPPLIER_CHECKOUT_ENABLED": "false",
+    "ZOVO_ENV": "sandbox"
   },
   "main": "worker/index.ts",
   "d1_databases": [

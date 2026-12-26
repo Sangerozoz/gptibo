@@ -56,7 +56,22 @@ export interface Env {
   SMS_CARD_KEY?: string
   CHANNEL_MASTER_KEY?: string
   CHANNEL_BASES?: string
+  /** ZovoCard direct recharge. Sandbox by default; set to 'production' only in live config. */
+  ZOVO_ENV?: string
+  /** Numeric ZovoCard card id used to pay for direct orders. */
+  ZOVO_CARD_ID?: string
+  /** HMAC secret (whsec_...) for the ZovoCard universal callback webhook. */
+  ZOVO_WEBHOOK_SECRET?: string
+  /** Optional fixed-IP relay origin (https://host) for ZovoCard API calls. */
+  ZOVO_RELAY_URL?: string
+  /** Shared token sent to the relay as X-Relay-Token. */
+  ZOVO_RELAY_TOKEN?: string
   SMS_DEMO_DISABLED?: string
+  /**
+   * Authorises the single real-number test card in the admin. Off unless set
+   * explicitly, so a production deployment cannot offer it by accident.
+   */
+  SMS_TRIAL_ENABLED?: string
   ORDER_TESTING_ENABLED?: string
   simulatePaymentForTests?: () => boolean
   PAYMENT_NOTIFY_ORIGIN?: string
