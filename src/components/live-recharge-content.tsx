@@ -98,8 +98,13 @@ export function LiveSessionForm({ session, confirmed, touched, busy = '', preche
         : { state: 'checking' }
   const inspecting = accountStatus?.state === 'checking'
   return <form onSubmit={e => { e.preventDefault(); onSubmit() }} className="live-session-form">
-          <div className="live-session-heading"><Label htmlFor="live-session">{isGrok ? 'Grok 账号授权' : 'ChatGPT Session'} <LockKeyhole size={14} /></Label><a href={isGrok ? 'https://grok.com' : 'https://chatgpt.com/api/auth/session'} target="_blank" rel="noopener noreferrer">{isGrok ? '打开 grok.com' : '获取 Session'} <ExternalLink size={12} /></a></div>
-          <p className="live-session-hint" id="live-session-hint">{isGrok ? '在已登录的 grok.com 按 F12 → Application → Cookies → 复制 sso 的值（eyJ0eXAi… 开头，cf_clearance 和 x-userid 不用给）。' : '在已登录的 ChatGPT 中打开获取入口，复制完整 JSON。'}</p>
+          <div className="live-session-heading">
+            <div className="live-session-heading-copy">
+              <Label htmlFor="live-session">{isGrok ? 'Grok 账号授权' : 'ChatGPT Session'} <LockKeyhole size={14} /></Label>
+              <p className="live-session-hint" id="live-session-hint">{isGrok ? '在已登录的 grok.com 按 F12 → Application → Cookies → 复制 sso 的值（eyJ0eXAi… 开头，cf_clearance 和 x-userid 不用给）。' : '在已登录的 ChatGPT 中打开获取入口，复制完整 JSON。'}</p>
+            </div>
+            <a href={isGrok ? 'https://grok.com' : 'https://chatgpt.com/api/auth/session'} target="_blank" rel="noopener noreferrer">{isGrok ? '打开 grok.com' : '获取 Session'} <ExternalLink size={12} /></a>
+          </div>
           <Textarea id="live-session" value={session} onChange={e => onSessionChange(e.target.value)} onBlur={onTouch} rows={4} maxLength={65536} autoComplete="off" autoCorrect="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={touched && Boolean(input.problem)} aria-describedby="live-session-hint live-session-validation" placeholder={isGrok ? '贴 grok.com 的 sso cookie 值（eyJ0eXAi… 开头）' : '在这里粘贴完整 Session JSON'} />
           <div className="live-session-validation" id="live-session-validation">
             {touched && input.problem ? <p role="alert"><TriangleAlert size={12} />{input.problem}</p> : <p><LockKeyhole size={12} />资料将加密留存，仅用于本订单充值及失败补发。</p>}

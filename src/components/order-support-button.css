@@ -1,4 +1,4 @@
-/* A white support button with a soft, stationary blue halo. */
+/* Plain text support button without border, halo, or animation. */
 .order-support-anchor { --support-blue: #0071e3; position: relative; flex-shrink: 0; }
 .order-support-trigger {
   display: inline-flex;
@@ -6,44 +6,28 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  isolation: isolate;
-  min-height: 44px;
+  min-height: 36px;
   scroll-margin-block: 16px;
-  padding-inline: 14px;
-  gap: 7px;
-  border-radius: 11px;
-  border: 1px solid #d7e5f5;
-  background: #fff;
+  padding-inline: 4px;
+  gap: 6px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
-  color: #1d1d1f;
-  box-shadow: 0 2px 5px #00000006;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-.order-support-trigger::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  box-shadow: 0 0 16px 3px #0071e33d;
-  pointer-events: none;
-  animation: order-support-breathe 3s ease-in-out infinite;
+  color: var(--muted-foreground);
+  box-shadow: none;
+  transition: none;
 }
 .order-support-trigger:is(:hover, :focus-visible, [data-popup-open], [data-state=open], [aria-expanded=true]) {
-  color: #1d1d1f;
-  background: #fff;
-  border-color: #7caee3;
-  box-shadow: 0 2px 8px #0071e314;
-}
-.order-support-trigger:is(:disabled, [data-disabled])::after { animation: none; opacity: 0; }
-@keyframes order-support-breathe {
-  0%, 100% { opacity: .18; }
-  50% { opacity: .9; }
+  color: var(--foreground);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .order-support-trigger > svg { display: block; width: 15px; height: 15px; flex-shrink: 0; }
 .order-support-trigger > span { display: block; line-height: 16px; }
-.order-support-anchor[data-guided] .order-support-trigger::after { animation-duration: 2.6s; }
 
 /* Quiet guidance beside the order on desktop; a bottom prompt on small screens. */
 .order-support-guide-positioner { z-index: 65; }

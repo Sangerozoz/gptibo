@@ -124,7 +124,7 @@ function RecoveryContent({ titleRef, onClose, onUpdated, onBusyChange }: { title
 }
 
 export function AfterSales({ order, onOpen, disabled, expanded, testingEnabled }: { testingEnabled?: boolean; order: ServerOrder; onOpen: (trigger: HTMLButtonElement) => void; disabled?: boolean; expanded: boolean }) {
-  if (['pending','cancelled'].includes(order.status)) return null
+  if (['pending','cancelled'].includes(order.status) || order.plan.startsWith('zc-')) return null
   return <Button className="after-sales-action" variant="ghost" disabled={disabled} aria-controls="purchase-refund-panel" aria-expanded={expanded} onClick={event => onOpen(event.currentTarget)}>{order.mode !== 'live' && !testingEnabled || order.refundHold || order.refundedCents ? '查看售后' : '申请售后'}</Button>
 }
 export function RefundContent({ order, onUpdated, onBusyChange, onBack, testingEnabled }: { testingEnabled?: boolean; order: ServerOrder; onUpdated?: () => void; onBusyChange: (busy: boolean) => void; onBack: () => void }) {

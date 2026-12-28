@@ -10,7 +10,7 @@
 .flow-header { padding:22px 28px 0; }
 .flow-product { display:flex; align-items:center; gap:12px; margin:0 0 25px; }
 .flow-product-main { flex:1; min-width:0; }
-.flow-product-main>strong { font-size:17px; font-weight:600; letter-spacing:-.4px; }
+.flow-product-main>strong { font-size:20px; font-weight:600; letter-spacing:-.4px; }
 .flow-product p { color:var(--muted-foreground); font-size:11px; margin-top:4px; }
 .flow-product .product-mark { width:40px; height:40px; flex-shrink:0; border-radius:11px; }
 .flow-product-meta { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex-shrink:0; text-align:right; }
@@ -23,7 +23,7 @@
 .flow-steps li[data-state=current] { color:var(--foreground); }
 .flow-steps li[data-state=current]>span:first-child { background:var(--foreground); color:var(--background); }
 .flow-steps li[data-state=done]>span:first-child { color:var(--primary); background:color-mix(in srgb,var(--primary) 9%,var(--background)); }
-.flow-viewport { overflow:clip; transition:height 300ms var(--modal-ease); }
+.flow-viewport { overflow:clip; padding-inline:4px; margin-inline:-4px; transition:height 300ms var(--modal-ease); }
 .flow-stage { display:flow-root; padding:24px 28px 22px; }
 .purchase-flow .flow-title { font-size:21px; line-height:1.4; letter-spacing:-.6px; font-weight:600; margin:0 0 22px; outline:none; }
 .purchase-flow .checkout-body { padding:0; border:0; margin:0; }

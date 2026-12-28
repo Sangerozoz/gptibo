@@ -97,7 +97,7 @@ function GrokScene({ step }: { step: number }) {
   if (step === 3) {
     return <div className="grg-scene grg-submit">
       <div className="grg-form-card">
-        <div className="grg-form-plan"><span>卡密对应套餐：</span><strong>Grok Super 月付</strong></div>
+        <div className="grg-form-plan"><span>订阅套餐：</span><strong>Grok Super 月付</strong></div>
         <div className="grg-form-label">Grok 账号授权</div>
         <div className="grg-form-box"><code>{SAMPLE_SSO}</code></div>
         <div className="grg-form-btn">检测账号并充值</div>

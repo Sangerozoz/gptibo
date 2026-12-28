@@ -209,10 +209,10 @@ export function LiveCheckout({ order, open, onUpdated, onOrderUpdated, onOrders,
 
       <CheckoutStageTransition stage={info.canSubmit ? 'input' : order.status === 'processing' && !unknown ? 'processing' : 'other'}>{stage => <>
       {stage === 'input' && <>
-        {isDc && <div className="dc-redeemed-plan" role="status"><span>卡密对应套餐：</span><strong>{product.name} {order.planName}</strong></div>}
         {unknown && busy !== 'submit' ? <Alert className="live-notice" role="status"><TriangleAlert aria-hidden="true" /><AlertTitle>提交待确认</AlertTitle><AlertDescription>{submitFailure && <>{submitFailure}<br /></>}充值服务尚未确认收到本次提交，暂不能确认已开始充值。先刷新查询；仍未确认时，粘贴原 Session 核对同一次提交。请勿重新付款。</AlertDescription></Alert>
           : failed && busy !== 'submit' ? <Alert className="live-notice" role="status"><TriangleAlert aria-hidden="true" /><AlertTitle>{failureTitle}</AlertTitle><AlertDescription>{info.message ?? '请获取新的 Session 后重试。'} 本订单无需重复付款。</AlertDescription></Alert>
-          : <PaymentConfirmed>{isDc ? '卡密已确认，请连接要充值的账号。' : '付款已确认，请连接要充值的账号。'}</PaymentConfirmed>}
+          : isDc ? null
+          : <PaymentConfirmed>付款已确认，请连接要充值的账号。</PaymentConfirmed>}
         <LiveSessionForm session={session} confirmed={confirmed} touched={touched} busy={busy} precheckRequired={info.precheckRequired} precheck={precheck} retryMode={isDc ? credentialMode : info.retryMode} retryKey={info.retryKey} failed={failed} account={isDc ? (order.plan.startsWith('zc-grok') ? 'grok' : 'chatgpt') : 'chatgpt'} onFallbackInspect={isDc ? inspectDcSession : undefined} onSessionChange={value => { inspectedRef.current = null; setSession(value); setConfirmed(false); setTouched(false); setPrecheck(null) }} onConfirmChange={setConfirmed} onTouch={() => setTouched(true)} onSubmit={() => void run(true)} />
       </>}
 
