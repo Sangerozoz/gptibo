@@ -619,8 +619,8 @@ test('admin zovocard API: saves multiple card IDs and lists cards via action=car
       code: 0,
       data: {
         list: [
-          { id: 101, vm_card_id: 'vc_one', status: 'active', available_balance: '88.5', currency: 'USD', card_number: '4111****1234', remark: '主卡' },
-          { id: 102, vm_card_id: 'vc_two', status: 'frozen', available_balance: 10, currency: 'USD', last4: '5678' },
+          { id: 101, vm_card_id: 'vc_one', status: 'active', available_amount: 88.5, currency: 'USD', card_number: '4111****1234', remark: '主卡' },
+          { id: 102, vm_card_id: 'vc_two', status: 'frozen', available_amount: 10, currency: 'USD', last4: '5678' },
         ],
       },
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })

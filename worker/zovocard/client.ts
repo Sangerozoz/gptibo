@@ -293,7 +293,7 @@ function normalizeCardInfo(raw: unknown): ZovoCardInfo | null {
   const rawPan = readStringField(item, ['last4', 'card_last4', 'card_number', 'masked_pan', 'pan'])
   const last4 = rawPan ? rawPan.replace(/\D/g, '').slice(-4) || undefined : undefined
   const currency = readStringField(item, ['currency', 'card_currency'])?.toUpperCase()
-  const balance = readNumberField(item, ['available_balance', 'balance', 'remaining_balance', 'card_balance', 'spendable_balance'])
+  const balance = readNumberField(item, ['available_amount', 'available_balance', 'balance', 'remaining_balance', 'card_balance', 'spendable_balance'])
   const rawStatus = item.status ?? item.card_status ?? item.state
   const status = typeof rawStatus === 'string'
     ? rawStatus.trim()
