@@ -5,7 +5,13 @@ import {
   fivesimCancel,
   fivesimProfile,
 } from './fivesim/client.ts'
-import { balance as zovoBalance, plans as zovoPlans, zovoAuth, zovoAuthWithKey } from './zovocard/client.ts'
+import {
+  balance as zovoBalance,
+  listCards as zovoListCards,
+  plans as zovoPlans,
+  zovoAuth,
+  zovoAuthWithKey,
+} from './zovocard/client.ts'
 
 const five = 'https://5sim.net/v1'
 const zovoSandbox = 'https://sandbox.zovocard.com/openapi/v1'
@@ -471,12 +477,51 @@ export async function activeZovoEnv(env: Env): Promise<ZovoMode> {
   return env.ZOVO_ENV === 'production' ? 'production' : 'sandbox'
 }
 
-export async function activeZovoCardId(env: Env, mode?: ZovoMode): Promise<string> {
+export function parseZovoCardIds(raw: string | null | undefined): string[] {
+  if (!raw || typeof raw !== 'string') return []
+  const parts = raw
+    .split(/[\s,，;；]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const part of parts) {
+    if (seen.has(part)) continue
+    seen.add(part)
+    unique.push(part)
+  }
+  return unique
+}
+
+export async function activeZovoCardIds(env: Env, mode?: ZovoMode): Promise<string[]> {
   const target = mode ?? (await activeZovoEnv(env))
   const row = await readZovoSettings(env)
   const stored = target === 'production' ? row?.production_card_id : row?.sandbox_card_id
-  if (stored?.trim()) return stored.trim()
-  return typeof env.ZOVO_CARD_ID === 'string' ? env.ZOVO_CARD_ID.trim() : ''
+  const fromDb = parseZovoCardIds(stored)
+  if (fromDb.length) return fromDb
+  return parseZovoCardIds(typeof env.ZOVO_CARD_ID === 'string' ? env.ZOVO_CARD_ID : '')
+}
+
+export async function activeZovoCardId(env: Env, mode?: ZovoMode): Promise<string> {
+  const ids = await activeZovoCardIds(env, mode)
+  return ids[0] ?? ''
+}
+
+export async function nextZovoCardIndex(env: Env, mode: ZovoMode, count: number): Promise<number> {
+  if (count <= 1) return 0
+  const col = mode === 'production' ? 'production_card_cursor' : 'sandbox_card_cursor'
+  const now = Date.now()
+  try {
+    const row = await env.INTEREST_DB.prepare(
+      `INSERT INTO zovocard_settings(id,env,${col},updated_at) VALUES(1,?,1,?)
+       ON CONFLICT(id) DO UPDATE SET ${col}=${col}+1,updated_at=excluded.updated_at
+       RETURNING ${col} AS cursor`,
+    ).bind(mode, now).first<{ cursor: number }>()
+    const cursor = typeof row?.cursor === 'number' && Number.isFinite(row.cursor) ? row.cursor : 1
+    return ((cursor - 1) % count + count) % count
+  } catch {
+    return Math.floor(Math.random() * count)
+  }
 }
 
 function validCardId(raw: string) {
@@ -509,12 +554,16 @@ export async function zovoAdmin(request: Request, env: Env) {
     zovoChannelFor(env, 'sandbox').catch(() => undefined),
     zovoChannelFor(env, 'production').catch(() => undefined),
   ])
+  const sandboxCardStr = settings?.sandbox_card_id ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : '')
+  const prodCardStr = settings?.production_card_id ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : '')
   const envState = {
     activeEnv,
     sandboxConfigured: Boolean(sandboxRow),
     productionConfigured: Boolean(prodRow),
-    sandboxCardId: settings?.sandbox_card_id ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
-    productionCardId: settings?.production_card_id ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+    sandboxCardId: sandboxCardStr,
+    productionCardId: prodCardStr,
+    sandboxCardIds: parseZovoCardIds(sandboxCardStr),
+    productionCardIds: parseZovoCardIds(prodCardStr),
   }
 
   if (request.method === 'GET') {
@@ -562,6 +611,13 @@ export async function zovoAdmin(request: Request, env: Env) {
     return json({ products, env: targetMode, ...envState })
   }
 
+  if (action === 'cards') {
+    if (!targetRow) throw new ApiError(`请先配置 ZovoCard ${targetMode === 'production' ? '生产' : '沙盒'} API 密钥。`, 409)
+    const auth = await zovoAuth(env, targetRow.id, targetBase)
+    const cards = await zovoListCards(auth)
+    return json({ cards, env: targetMode, ...envState })
+  }
+
   if (action === 'switch-env') {
     if (input.env !== 'sandbox' && input.env !== 'production')
       throw new ApiError('请选择有效的环境（沙盒或生产）。')
@@ -582,24 +638,34 @@ export async function zovoAdmin(request: Request, env: Env) {
   }
 
   if (action === 'save-card') {
-    const rawCard = typeof input.cardId === 'string' ? input.cardId.trim() : ''
-    if (rawCard && !validCardId(rawCard))
-      throw new ApiError('卡片 ID 格式无效，请填写正整数或 vm_card_id（如 vc_...）。')
+    const rawList = Array.isArray(input.cardIds)
+      ? parseZovoCardIds(input.cardIds.filter((v): v is string => typeof v === 'string').join(','))
+      : parseZovoCardIds(typeof input.cardId === 'string' ? input.cardId : '')
+    if (rawList.length > 50) throw new ApiError('单环境最多配置 50 张付款卡片。')
+    for (const item of rawList) {
+      if (!validCardId(item))
+        throw new ApiError(`卡片 ID「${item}」格式无效，请填写正整数或 vm_card_id（如 vc_...），多张卡用逗号或换行分隔。`)
+    }
+    const normalized = rawList.join(',')
     const now = Date.now()
-    const nextSandbox = targetMode === 'sandbox' ? (rawCard || null) : (settings?.sandbox_card_id ?? null)
-    const nextProd = targetMode === 'production' ? (rawCard || null) : (settings?.production_card_id ?? null)
+    const nextSandbox = targetMode === 'sandbox' ? (normalized || null) : (settings?.sandbox_card_id ?? null)
+    const nextProd = targetMode === 'production' ? (normalized || null) : (settings?.production_card_id ?? null)
     await db.prepare(
       `INSERT INTO zovocard_settings(id,env,sandbox_card_id,production_card_id,updated_at)
        VALUES(1,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET sandbox_card_id=excluded.sandbox_card_id,production_card_id=excluded.production_card_id,updated_at=excluded.updated_at`,
     ).bind(activeEnv, nextSandbox, nextProd, now).run()
     await db.prepare('INSERT INTO admin_audit(id,action,target_id,note,created_at) VALUES(?,?,?,?,?)')
-      .bind(crypto.randomUUID(), 'zovocard-save-card', targetMode, `更新 ${targetMode} 付款卡片 ID`, now).run()
+      .bind(crypto.randomUUID(), 'zovocard-save-card', targetMode, `更新 ${targetMode} 付款卡片配置（${rawList.length} 张）`, now).run()
+    const outSandbox = nextSandbox ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : '')
+    const outProd = nextProd ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : '')
     return json({
       ok: true,
       ...envState,
-      sandboxCardId: nextSandbox ?? (activeEnv === 'sandbox' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
-      productionCardId: nextProd ?? (activeEnv === 'production' ? (env.ZOVO_CARD_ID?.trim() ?? '') : ''),
+      sandboxCardId: outSandbox,
+      productionCardId: outProd,
+      sandboxCardIds: parseZovoCardIds(outSandbox),
+      productionCardIds: parseZovoCardIds(outProd),
     })
   }
 

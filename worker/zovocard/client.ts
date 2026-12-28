@@ -150,7 +150,13 @@ async function call<T>(
   // error_code is authoritative when present.
   const errorCode = typeof envRes.error_code === 'string' ? envRes.error_code : undefined
   if (!res.ok || (typeof envRes.code === 'number' && envRes.code !== 0) || errorCode) {
-    const status = errorCode === 'DIRECT_PRODUCT_DISABLED' || errorCode === 'GPT_PRICE_UNCONFIRMED' ? 409 : 502
+    const isUpstream5xx = res.status >= 500
+    const status =
+      errorCode === 'DIRECT_PRODUCT_DISABLED' ||
+      errorCode === 'GPT_PRICE_UNCONFIRMED' ||
+      (!isUpstream5xx && Boolean(errorCode || (typeof envRes.code === 'number' && envRes.code !== 0)))
+        ? 409
+        : 502
     const detail = errorCode && envRes.msg && envRes.msg !== errorCode ? `${errorCode}: ${envRes.msg}` : (errorCode || envRes.msg || '直充渠道返回错误。')
     throw new ApiError(detail, status)
   }
@@ -227,18 +233,114 @@ export async function balance(auth: Auth) {
   return value
 }
 
-export async function resolveCardId(auth: Auth, raw: string): Promise<number> {
-  const trimmed = raw.trim()
-  if (/^[1-9]\d*$/.test(trimmed)) return Number(trimmed)
+export type ZovoCardInfo = {
+  id: number
+  vmCardId?: string
+  label?: string
+  last4?: string
+  currency?: string
+  balance?: number
+  status?: string
+  active: boolean
+}
+
+const INACTIVE_CARD_STATUSES = new Set([
+  'frozen',
+  'frozen_by_admin',
+  'freeze',
+  'suspended',
+  'disabled',
+  'closed',
+  'cancelled',
+  'canceled',
+  'terminated',
+  'expired',
+  'inactive',
+  'locked',
+  'banned',
+  'deleted',
+  '0',
+])
+
+function readNumberField(raw: Record<string, unknown>, keys: string[]): number | undefined {
+  for (const key of keys) {
+    const val = raw[key]
+    if (typeof val === 'number' && Number.isFinite(val)) return val
+    if (typeof val === 'string' && val.trim() !== '') {
+      const parsed = Number(val)
+      if (Number.isFinite(parsed)) return parsed
+    }
+  }
+  return undefined
+}
+
+function readStringField(raw: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const val = raw[key]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  return undefined
+}
+
+function normalizeCardInfo(raw: unknown): ZovoCardInfo | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const item = raw as Record<string, unknown>
+  const id = typeof item.id === 'number' ? item.id : typeof item.id === 'string' && /^[1-9]\d*$/.test(item.id.trim()) ? Number(item.id.trim()) : NaN
+  if (!Number.isSafeInteger(id) || id <= 0) return null
+
+  const vmCardId = readStringField(item, ['vm_card_id', 'card_id'])
+  const label = readStringField(item, ['label', 'remark', 'card_name', 'alias', 'nickname', 'name'])
+  const rawPan = readStringField(item, ['last4', 'card_last4', 'card_number', 'masked_pan', 'pan'])
+  const last4 = rawPan ? rawPan.replace(/\D/g, '').slice(-4) || undefined : undefined
+  const currency = readStringField(item, ['currency', 'card_currency'])?.toUpperCase()
+  const balance = readNumberField(item, ['available_balance', 'balance', 'remaining_balance', 'card_balance', 'spendable_balance'])
+  const rawStatus = item.status ?? item.card_status ?? item.state
+  const status = typeof rawStatus === 'string'
+    ? rawStatus.trim()
+    : typeof rawStatus === 'number'
+      ? String(rawStatus)
+      : undefined
+  const active = typeof rawStatus === 'boolean'
+    ? rawStatus
+    : status
+      ? !INACTIVE_CARD_STATUSES.has(status.toLowerCase())
+      : true
+
+  return { id, vmCardId, label, last4, currency, balance, status, active }
+}
+
+export async function listCards(auth: Auth): Promise<ZovoCardInfo[]> {
+  const out: ZovoCardInfo[] = []
+  const seen = new Set<number>()
   for (let page = 1; page <= 5; page++) {
-    const data = await call<{ list?: Array<{ id?: number; vm_card_id?: string }>; total?: number }>(
+    const data = await call<{ list?: unknown[]; cards?: unknown[]; items?: unknown[]; total?: number }>(
       auth,
       `/cards?page=${page}&page_size=100`,
     )
-    const list = Array.isArray(data.list) ? data.list : []
-    const hit = list.find(item => item && item.vm_card_id === trimmed && typeof item.id === 'number' && Number.isSafeInteger(item.id) && item.id > 0)
-    if (hit?.id) return hit.id
+    const list = Array.isArray(data.list)
+      ? data.list
+      : Array.isArray(data.cards)
+        ? data.cards
+        : Array.isArray(data.items)
+          ? data.items
+          : []
+    for (const raw of list) {
+      const card = normalizeCardInfo(raw)
+      if (card && !seen.has(card.id)) {
+        seen.add(card.id)
+        out.push(card)
+      }
+    }
     if (list.length < 100) break
   }
+  return out
+}
+
+export async function resolveCardId(auth: Auth, raw: string): Promise<number> {
+  const trimmed = raw.trim()
+  if (/^[1-9]\d*$/.test(trimmed)) return Number(trimmed)
+  const cards = await listCards(auth)
+  const hit = cards.find(item => item.vmCardId === trimmed)
+  if (hit?.id) return hit.id
   throw new ApiError('未在直充账户中找到配置的卡片 ID。', 409)
 }

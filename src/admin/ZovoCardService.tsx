@@ -5,6 +5,16 @@ import { Input } from '@/components/ui/input'
 import { api, errorMessage } from '@/lib/api'
 
 type ZovoMode = 'sandbox' | 'production'
+type CardItem = {
+  id: number
+  vmCardId?: string
+  label?: string
+  last4?: string
+  currency?: string
+  balance?: number
+  status?: string
+  active: boolean
+}
 type Result = {
   connected?: boolean
   configured?: boolean
@@ -17,8 +27,22 @@ type Result = {
   productionConfigured?: boolean
   sandboxCardId?: string
   productionCardId?: string
+  sandboxCardIds?: string[]
+  productionCardIds?: string[]
 }
 type PlanItem = { name: string; code: string; price: number; stock: number }
+
+function parseCardList(raw: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of raw.split(/[\s,，;；]+/).map(s => s.trim()).filter(Boolean)) {
+    if (!seen.has(part)) {
+      seen.add(part)
+      out.push(part)
+    }
+  }
+  return out
+}
 
 const BASE_URL: Record<ZovoMode, string> = {
   sandbox: 'https://sandbox.zovocard.com/openapi/v1',
@@ -44,6 +68,7 @@ export function ZovoCardService({
   const [verified, verify] = useState(false)
   const [current, setCurrent] = useState<Result>()
   const [products, setProducts] = useState<PlanItem[]>()
+  const [cards, setCards] = useState<CardItem[]>()
   const [failure, setFailure] = useState('')
   const [note, notify] = useState('')
 
@@ -95,7 +120,7 @@ export function ZovoCardService({
     } catch { /* user can still edit */ }
   }
 
-  async function run(action: 'current' | 'check' | 'save' | 'products' | 'switch-env' | 'save-card', targetEnv?: ZovoMode) {
+  async function run(action: 'current' | 'check' | 'save' | 'products' | 'cards' | 'switch-env' | 'save-card', targetEnv?: ZovoMode) {
     if (busy) return
     const mode = targetEnv ?? (action === 'current' || action === 'products' ? effectiveActive : editEnv)
     setBusy(action)
@@ -109,19 +134,34 @@ export function ZovoCardService({
         notify(`已获取${envLabel(mode)}环境 ${res.products.length} 个直充套餐。`)
         return
       }
+      if (action === 'cards') {
+        const res = await api<Result & { cards: CardItem[] }>('/api/admin/zovocard/status', { action: 'cards', env: mode })
+        syncMeta(res)
+        setCards(res.cards)
+        notify(`已获取${envLabel(mode)}环境 ${res.cards.length} 张卡片，可勾选多张参与轮询付款。`)
+        return
+      }
       if (action === 'switch-env') {
         const res = await api<Result>('/api/admin/zovocard/status', { action: 'switch-env', env: mode })
         syncMeta(res)
         setCurrent(undefined)
         setProducts(undefined)
+        setCards(undefined)
         setFailure('')
         notify(`已切换当前生效环境为：${envLabel(mode)}（${BASE_URL[mode]}）。`)
         return
       }
       if (action === 'save-card') {
-        const res = await api<Result>('/api/admin/zovocard/status', { action: 'save-card', env: mode, cardId: cardIds[mode].trim() })
+        const list = parseCardList(cardIds[mode])
+        const res = await api<Result>('/api/admin/zovocard/status', { action: 'save-card', env: mode, cardId: list.join(','), cardIds: list })
         syncMeta(res)
-        notify(`已保存${envLabel(mode)}付款卡片 ID。`)
+        notify(
+          list.length > 1
+            ? `已保存${envLabel(mode)} ${list.length} 张付款卡片，将按订单自动轮询分摊并在余额不足时自动跳过。`
+            : list.length === 1
+              ? `已保存${envLabel(mode)}付款卡片 ID。`
+              : `已清空${envLabel(mode)}自定义卡片配置（将沿用环境变量）。`,
+        )
         return
       }
       const result = await api<Result>(
@@ -187,7 +227,7 @@ export function ZovoCardService({
                   variant={isSelected ? 'default' : 'outline'}
                   size="sm"
                   disabled={!!busy}
-                  onClick={() => { setEditEnv(m); resetKeyForm() }}
+                  onClick={() => { setEditEnv(m); setCards(undefined); resetKeyForm() }}
                 >
                   {envLabel(m)}环境
                   {isActive ? ' · 当前生效' : isReady ? ' · 已配密钥' : ' · 未配置'}
@@ -232,19 +272,80 @@ export function ZovoCardService({
             </Button>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <Input
-              aria-label={`ZovoCard ${envLabel(editEnv)} 付款卡片 ID`}
-              maxLength={64}
-              style={{ flex: '1 1 220px' }}
-              placeholder={`${envLabel(editEnv)}付款卡片 ID（数字或 vm_card_id，留空沿用环境变量）`}
-              value={cardIds[editEnv]}
-              disabled={!!busy}
-              onChange={e => setCardIds(prev => ({ ...prev, [editEnv]: e.target.value }))}
-            />
-            <Button variant="outline" disabled={!!busy} onClick={() => void run('save-card', editEnv)}>
-              {busy === 'save-card' ? '保存中…' : `保存${envLabel(editEnv)}卡片 ID`}
-            </Button>
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Input
+                aria-label={`ZovoCard ${envLabel(editEnv)} 付款卡片 ID`}
+                maxLength={1024}
+                style={{ flex: '1 1 240px' }}
+                placeholder={`${envLabel(editEnv)}付款卡片 ID，多张用逗号分隔（如 101,102 或 vc_a,vc_b）`}
+                value={cardIds[editEnv]}
+                disabled={!!busy}
+                onChange={e => setCardIds(prev => ({ ...prev, [editEnv]: e.target.value }))}
+              />
+              <Button variant="outline" disabled={!!busy || !editEnvReady} onClick={() => void run('cards', editEnv)}>
+                {busy === 'cards' ? '拉取中…' : '拉取卡片列表'}
+              </Button>
+              <Button variant="outline" disabled={!!busy} onClick={() => void run('save-card', editEnv)}>
+                {busy === 'save-card' ? '保存中…' : `保存${envLabel(editEnv)}卡片`}
+              </Button>
+            </div>
+            <p className="admin-subtle" style={{ margin: 0 }}>
+              {(() => {
+                const selectedCount = parseCardList(cardIds[editEnv]).length
+                return selectedCount > 1
+                  ? `当前已选 ${selectedCount} 张卡：每单自动轮询切换下一张卡扣款，若轮到的卡不可用或余额不足将自动跳过并用下一张。`
+                  : '支持填写多张卡片 ID（逗号分隔）或点击「拉取卡片列表」勾选多张，系统将按订单轮询分摊扣款并自动跳过余额不足的卡。'
+              })()}
+            </p>
+            {cards && cards.length > 0 && (
+              <div className="admin-table-scroll overflow-auto" style={{ border: '1px solid var(--border)', borderRadius: 10 }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr><th style={{ width: 42 }}>启用</th><th>卡片 ID</th><th>尾号 / 备注</th><th>余额</th><th>状态</th></tr>
+                  </thead>
+                  <tbody>
+                    {cards.map(card => {
+                      const selectedList = parseCardList(cardIds[editEnv])
+                      const idStr = String(card.id)
+                      const isChecked = selectedList.includes(idStr) || (card.vmCardId ? selectedList.includes(card.vmCardId) : false)
+                      const toggleCard = () => {
+                        const filtered = selectedList.filter(item => item !== idStr && item !== card.vmCardId)
+                        const next = isChecked ? filtered : [...filtered, idStr]
+                        setCardIds(prev => ({ ...prev, [editEnv]: next.join(',') }))
+                      }
+                      return (
+                        <tr key={card.id} style={{ cursor: 'pointer' }} onClick={toggleCard}>
+                          <td onClick={e => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`选择卡片 ${card.id}`}
+                              checked={isChecked}
+                              disabled={!!busy}
+                              onChange={toggleCard}
+                            />
+                          </td>
+                          <td>
+                            <code>{card.id}</code>
+                            {card.vmCardId && <span className="block text-xs text-muted-foreground">{card.vmCardId}</span>}
+                          </td>
+                          <td>
+                            {card.last4 ? `•••• ${card.last4}` : '—'}
+                            {card.label && <span className="block text-xs text-muted-foreground">{card.label}</span>}
+                          </td>
+                          <td>
+                            {typeof card.balance === 'number'
+                              ? `${card.currency ? card.currency + ' ' : ''}${card.balance}`
+                              : '—'}
+                          </td>
+                          <td>{card.active ? (card.status || '正常') : `不可用 (${card.status || 'frozen'})`}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

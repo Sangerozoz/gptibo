@@ -496,3 +496,150 @@ test('direct recharge: unlisted Go plan is hidden from public /api/catalog yet v
   assert.equal(orderRes.order?.price, 0)
   assert.equal((db.prepare('SELECT price_cents FROM orders WHERE id=?').get(orderRes.order.id) as any).price_cents, 5900)
 })
+
+test('direct recharge: multi-card round-robin rotates across orders, skips empty/frozen cards, and falls back on 4xx balance errors', async () => {
+  const { db, env, call } = await setup()
+  db.prepare(
+    `INSERT INTO zovocard_settings(id,env,sandbox_card_id,production_card_id,updated_at)
+     VALUES(1,'sandbox','101,102,103,104',NULL,?)
+     ON CONFLICT(id) DO UPDATE SET sandbox_card_id=excluded.sandbox_card_id,updated_at=excluded.updated_at`,
+  ).run(Date.now())
+
+  const seenCardIds: number[] = []
+  const seenClientReqIds: string[] = []
+  let failCard102Insufficient = false
+  let failSessionInvalid = false
+
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/cards?')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          list: [
+            { id: 101, vm_card_id: 'vc_101', status: 'active', balance: 50, currency: 'USD', last4: '1111' },
+            { id: 102, vm_card_id: 'vc_102', status: 'active', balance: 25, currency: 'USD', last4: '2222' },
+            { id: 103, vm_card_id: 'vc_103', status: 'frozen', balance: 100, currency: 'USD', last4: '3333' },
+            { id: 104, vm_card_id: 'vc_104', status: 'active', balance: 0, currency: 'USD', last4: '4444' },
+          ],
+          total: 4,
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.endsWith('/gpt-direct/orders') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body)) as { card_id: number; client_request_id: string }
+      seenCardIds.push(payload.card_id)
+      seenClientReqIds.push(payload.client_request_id)
+      if (failSessionInvalid) {
+        return new Response(JSON.stringify({ code: 400, error_code: 'GPT_SESSION_INVALID', msg: 'Session 已过期' }), { status: 400 })
+      }
+      if (failCard102Insufficient && payload.card_id === 102) {
+        return new Response(JSON.stringify({ code: 400, error_code: 'CARD_INSUFFICIENT_BALANCE', msg: '卡片余额不足' }), { status: 400 })
+      }
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { id: 90000 + seenCardIds.length, status: 'processing' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 })
+  }) as typeof fetch
+
+  try {
+    const submitNewOrder = async (suffix: string) => {
+      const code = await insertCard(db, `RR${suffix}-GPTP-` + suffix.repeat(16), 'zc-gpt-plus')
+      const created = await call('orders', { plan: 'zc-gpt-plus', email: `rr${suffix}@example.test`, key: crypto.randomUUID(), cdk: code })
+      const orderId = created.order.id as string
+      return {
+        orderId,
+        res: await call(`orders/${orderId}/dc-actions`, {
+          action: 'submit',
+          customerConfirmedEmail: true,
+          credential: { mode: 'session', session: '{"accessToken":"tok"}' },
+        }),
+      }
+    }
+
+    // Order 1 -> cursor 0 -> card 101 (103 frozen, 104 balance=0 are skipped)
+    const o1 = await submitNewOrder('A1')
+    assert.equal(o1.res.order?.status, 'processing')
+    // Order 2 -> cursor 1 -> card 102
+    const o2 = await submitNewOrder('B2')
+    assert.equal(o2.res.order?.status, 'processing')
+    // Order 3 -> cursor 2 -> starts at 103 (frozen -> skip), 104 (0 balance -> skip), lands on 101!
+    const o3 = await submitNewOrder('C3')
+    assert.equal(o3.res.order?.status, 'processing')
+    assert.deepEqual(seenCardIds, [101, 102, 101])
+
+    // Order 4 -> cursor 3 -> 104(skip), 101(ok). Now test cursor 1 with card 102 returning 4xx INSUFFICIENT_BALANCE -> auto-falls back to 101!
+    await submitNewOrder('D4') // cursor 3 -> 101
+    await submitNewOrder('E5') // cursor 0 -> 101
+    seenCardIds.length = 0
+    seenClientReqIds.length = 0
+    failCard102Insufficient = true
+    const o6 = await submitNewOrder('F6') // cursor 1 -> tries 102 (4xx insufficient) -> falls back to 101!
+    assert.equal(o6.res.order?.status, 'processing')
+    assert.deepEqual(seenCardIds, [102, 101])
+    assert.equal(seenClientReqIds[0], o6.orderId)
+    assert.equal(seenClientReqIds[1], `${o6.orderId}-c101`)
+
+    // Non-card error (GPT_SESSION_INVALID) must NOT retry on another card.
+    seenCardIds.length = 0
+    failCard102Insufficient = false
+    failSessionInvalid = true
+    const o7 = await submitNewOrder('G7')
+    assert.ok(o7.res.error)
+    assert.equal(seenCardIds.length, 1)
+  } finally {
+    globalThis.fetch = orig
+  }
+})
+
+test('admin zovocard API: saves multiple card IDs and lists cards via action=cards', async () => {
+  const { env } = await setup()
+  ;(env as any).ADMIN_DEV_BYPASS = 'true'
+  ;(env as any).ORDER_TESTING_ENABLED = 'true'
+  ;(env as any).PUBLIC_SITE_ORIGIN = 'http://127.0.0.1:8796'
+
+  const saveRes = await commerce(new Request('http://127.0.0.1:8796/api/admin/zovocard/status', {
+    method: 'POST',
+    headers: { Origin: 'http://127.0.0.1:8796', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'save-card', env: 'sandbox', cardId: '101, vc_two，101 103' }),
+  }), env)
+  assert.equal(saveRes.status, 200)
+  const saved = await saveRes.json() as any
+  assert.equal(saved.sandboxCardId, '101,vc_two,103')
+  assert.deepEqual(saved.sandboxCardIds, ['101', 'vc_two', '103'])
+
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    assert.ok(url.includes('/cards?page=1&page_size=100'))
+    return new Response(JSON.stringify({
+      code: 0,
+      data: {
+        list: [
+          { id: 101, vm_card_id: 'vc_one', status: 'active', available_balance: '88.5', currency: 'USD', card_number: '4111****1234', remark: '主卡' },
+          { id: 102, vm_card_id: 'vc_two', status: 'frozen', available_balance: 10, currency: 'USD', last4: '5678' },
+        ],
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+
+  try {
+    const cardsRes = await commerce(new Request('http://127.0.0.1:8796/api/admin/zovocard/status', {
+      method: 'POST',
+      headers: { Origin: 'http://127.0.0.1:8796', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cards', env: 'sandbox' }),
+    }), env)
+    assert.equal(cardsRes.status, 200)
+    const body = await cardsRes.json() as any
+    assert.equal(body.cards.length, 2)
+    assert.deepEqual(body.cards[0], {
+      id: 101, vmCardId: 'vc_one', label: '主卡', last4: '1234', currency: 'USD', balance: 88.5, status: 'active', active: true,
+    })
+    assert.equal(body.cards[1].active, false)
+  } finally {
+    globalThis.fetch = orig
+  }
+})
