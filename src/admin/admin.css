@@ -85,19 +85,23 @@
 .admin-audit-list span { overflow-wrap:anywhere; color:var(--muted-foreground); }
 .admin-audit-list time { color:var(--muted-foreground); }
 .admin-audit-list>p { padding:25px 0; color:var(--muted-foreground); }
-.admin-detail { --detail-scroll-thumb:color-mix(in srgb,var(--muted-foreground) 75%,transparent); width:calc(100% - 32px); max-width:660px; height:min(720px,calc(100dvh - 32px)); max-height:calc(100dvh - 32px); overflow-y:auto; scrollbar-gutter:stable; padding:28px; gap:20px; align-content:start; }
-.admin-detail::-webkit-scrollbar { width:8px; height:8px; }
-.admin-detail::-webkit-scrollbar-track { background:transparent; margin-block:14px; }
-.admin-detail::-webkit-scrollbar-thumb { background:var(--detail-scroll-thumb); background-clip:padding-box; border:1px solid transparent; border-radius:999px; }
-.admin-detail::-webkit-scrollbar-thumb:hover { background-color:var(--muted-foreground); }
-.admin-detail::-webkit-scrollbar-button { display:none; width:0; height:0; }
-.admin-detail::-webkit-scrollbar-corner { background:transparent; }
+.admin-detail { --detail-scroll-thumb:color-mix(in srgb,var(--muted-foreground) 75%,transparent); display:flex; flex-direction:column; width:calc(100% - 32px); max-width:660px; height:min(720px,calc(100dvh - 32px)); max-height:calc(100dvh - 32px); overflow:hidden; padding:0; gap:0; }
+.admin-detail [data-slot=dialog-close] { top:16px; right:16px; }
+.admin-detail-header { flex-shrink:0; padding:22px 52px 16px 28px; border-bottom:1px solid var(--border); }
+.admin-detail-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:20px 28px; display:grid; gap:20px; align-content:start; -webkit-overflow-scrolling:touch; }
+.admin-detail-footer { flex-shrink:0; display:flex; justify-content:flex-end; align-items:center; gap:10px; padding:14px 28px; border-top:1px solid var(--border); background:var(--popover); }
+.admin-detail-body::-webkit-scrollbar { width:8px; height:8px; }
+.admin-detail-body::-webkit-scrollbar-track { background:transparent; margin-block:10px; }
+.admin-detail-body::-webkit-scrollbar-thumb { background:var(--detail-scroll-thumb); background-clip:padding-box; border:1px solid transparent; border-radius:999px; }
+.admin-detail-body::-webkit-scrollbar-thumb:hover { background-color:var(--muted-foreground); }
+.admin-detail-body::-webkit-scrollbar-button { display:none; width:0; height:0; }
+.admin-detail-body::-webkit-scrollbar-corner { background:transparent; }
 @supports not selector(::-webkit-scrollbar) {
-  .admin-detail { scrollbar-width:thin; scrollbar-color:var(--detail-scroll-thumb) transparent; }
+  .admin-detail-body { scrollbar-width:thin; scrollbar-color:var(--detail-scroll-thumb) transparent; }
 }
 @media(forced-colors:active) {
-  .admin-detail { scrollbar-width:auto; scrollbar-color:auto; }
-  .admin-detail::-webkit-scrollbar,.admin-detail::-webkit-scrollbar-track,.admin-detail::-webkit-scrollbar-thumb,.admin-detail::-webkit-scrollbar-button { all:revert; }
+  .admin-detail-body { scrollbar-width:auto; scrollbar-color:auto; }
+  .admin-detail-body::-webkit-scrollbar,.admin-detail-body::-webkit-scrollbar-track,.admin-detail-body::-webkit-scrollbar-thumb,.admin-detail-body::-webkit-scrollbar-button { all:revert; }
 }
 .admin-full-id { font-size:11px; overflow-wrap:anywhere; padding-right:20px; }
 .admin-detail-summary { display:flex; justify-content:space-between; gap:15px; padding:20px 0; border-block:1px solid var(--border); }
@@ -181,7 +185,10 @@
   .admin-integration-list>div { padding:20px 16px; gap:10px; flex-wrap:wrap; }
   .admin-integration-list>div>div { flex:1; min-width:150px; }
   .admin-audit-list>div { grid-template-columns:1fr; gap:6px; }
-  .admin-detail { padding:22px; }
+  .admin-detail { padding:0; }
+  .admin-detail-header { padding:18px 48px 14px 20px; }
+  .admin-detail-body { padding:16px 20px; }
+  .admin-detail-footer { padding:12px 20px; }
   .admin-timeline li>div { flex-direction:column; gap:5px; }
   .admin-shell [data-slot=button],.admin-detail [data-slot=button],.admin-edit [data-slot=button] { min-height:44px; }
 }

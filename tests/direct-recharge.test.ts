@@ -344,6 +344,13 @@ test('direct recharge e2e: large >4KB Session preflight -> submit passes preflig
     assert.equal(check2.order?.status, 'success')
     assert.equal((db.prepare('SELECT phase FROM dc_orders WHERE order_id=?').get(orderId) as any).phase, 'used')
     assert.equal((db.prepare('SELECT status FROM dc_cards WHERE order_id=?').get(orderId) as any).status, 'used')
+
+    // Order timeline (order_events) must record the complete lifecycle: reserve -> precheck -> submit -> success!
+    const timeline = (db.prepare('SELECT action, to_status FROM order_events WHERE order_id=? ORDER BY created_at ASC, rowid ASC').all(orderId) as Array<{ action: string; to_status: string }>)
+    assert.deepEqual(
+      timeline.map(e => `${e.action}:${e.to_status}`),
+      ['dc-card-lock:session', 'dc-precheck:session', 'dc-submit:processing', 'dc-success:success'],
+    )
   } finally {
     ;(globalThis as any).fetch = original
   }

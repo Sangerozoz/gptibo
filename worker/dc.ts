@@ -129,11 +129,11 @@ async function channel(env: Env) {
   return results[0].id
 }
 
-async function event(env: Env, order: Order, action: string, from: string, to: string, note: string) {
+async function event(env: Env, orderId: string, action: string, from: string, to: string, note: string) {
   await env.INTEREST_DB.prepare(
-    `INSERT INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
-     SELECT lower(hex(randomblob(16))),id,'system',?,?,?,?,version,? FROM orders WHERE id=? AND version=?`,
-  ).bind(action, from, to, note, Date.now(), order.id, order.version).run()
+    `INSERT OR IGNORE INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
+     SELECT lower(hex(randomblob(16))),id,'system',?,?,?,?,version,? FROM orders WHERE id=?`,
+  ).bind(action, from, to, note, Date.now(), orderId).run()
 }
 
 // Reserve: validate the card, create the live paid order, and lock the card in
@@ -269,6 +269,22 @@ export async function dcPrecheck(env: Env, order: Order, data: Record<string, un
   const auth = await zovoAuth(env, row.channel_id, await activeDcBase(env))
   const result = await preflight(auth, credential, payment, { product: route.product, plan: route.tier })
   const eligible = result.eligible !== false && !result.blocking_reason
+  if (eligible) {
+    const preNote = result.email ? `账号授权预检通过（${result.email}）` : '账号授权预检通过'
+    const now = Date.now()
+    const bumped = await env.INTEREST_DB.prepare(
+      `UPDATE orders SET ${stamp}
+       WHERE id=? AND status='session'
+         AND NOT EXISTS(SELECT 1 FROM order_events WHERE order_id=? AND action='dc-precheck')
+       RETURNING version`,
+    ).bind(now, order.id, order.id).first<{ version: number }>()
+    if (bumped) {
+      await env.INTEREST_DB.prepare(
+        `INSERT OR IGNORE INTO order_events(id,order_id,actor,action,from_status,to_status,note,order_version,created_at)
+         VALUES(lower(hex(randomblob(16))),?,'customer','dc-precheck','session','session',?,?,?)`,
+      ).bind(order.id, preNote, bumped.version, now).run()
+    }
+  }
   return {
     precheck: {
       state: eligible ? 'deferred' : result.blocking_reason ? 'ineligible' : 'unknown',
@@ -381,7 +397,7 @@ export async function dcSubmit(env: Env, order: Order, data: Record<string, unkn
   await env.INTEREST_DB.batch(updates)
   await event(
     env,
-    order,
+    order.id,
     'dc-submit',
     order.status,
     nextOrderStatus,
@@ -424,11 +440,11 @@ export async function dcCheck(env: Env, order: Order) {
         .bind(now, order.id, order.version),
       env.INTEREST_DB.prepare("UPDATE dc_cards SET status='used' WHERE order_id=? AND status='locked'").bind(order.id),
     ])
-    await event(env, order, 'dc-success', order.status, 'success', '直充已确认开通')
+    await event(env, order.id, 'dc-success', order.status, 'success', '直充已确认开通')
   } else if (phase === 'returned' && order.status === 'processing') {
     await env.INTEREST_DB.prepare(`UPDATE orders SET status='failed',outcome='failed',${stamp} WHERE id=? AND version=?`)
       .bind(now, order.id, order.version).run()
-    await event(env, order, 'dc-failed', order.status, 'failed', '直充失败，请联系客服核销卡密')
+    await event(env, order.id, 'dc-failed', order.status, 'failed', '直充失败，请联系客服核销卡密')
   }
   return getOrder(env, order.id)
 }

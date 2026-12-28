@@ -137,31 +137,35 @@ function OrderDetail({ id, onClose, onUpdated }: { id: string; onClose: () => vo
     finally { setQuerying(false) }
   }
   const title = useRef<HTMLHeadingElement>(null)
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="admin-detail motion-dialog" initialFocus={title}>
-      <DialogHeader><DialogTitle ref={title} tabIndex={-1}>订单详情</DialogTitle><DialogDescription className="admin-full-id">{id}</DialogDescription></DialogHeader>
-      <Feedback error={error} loading={loading} data={data} shape="detail" />
-      {data && <>
-        {Boolean(data.order.paymentSummary?.feeCents) && <p className="admin-subtle">商品金额 {money(Math.round(data.order.price * 100))} + 平台手续费 {money(data.order.paymentSummary!.feeCents)}（{data.order.paymentSummary!.feeBps / 100}%）</p>}
-        <div className="admin-detail-summary"><div><strong>{productName(data.order.plan)} · {data.order.planName}</strong><span>{time(data.order.createdAt)}</span></div><strong>{money(data.order.paymentSummary?.amountCents ?? Math.round(data.order.price * 100))}</strong></div>
-        <div className="admin-detail-flags"><span className={`status-pill status-${data.order.status}`}>{orderLabel(data.order)}</span><span className="admin-mode">{data.order.mode === 'demo' ? '历史测试记录 · 不计入收入' : '正式订单'}</span><SettlementBadge status={data.order.settlementStatus} /></div>
-          <div className="admin-order-source" aria-label="订单来源"><div><span>代理名称</span><strong>{data.order.partnerSource?.name ?? '平台订单'}</strong></div>{data.order.partnerSource ? <><div><span>专属链接标识</span><strong>{data.order.partnerSource.slug}</strong></div><div><span>代理邮箱</span><strong><a href={`mailto:${data.order.partnerSource.email}`}>{data.order.partnerSource.email}</a></strong></div>{data.order.partnerSource.wechat && <div><span>微信</span><strong>{data.order.partnerSource.wechat}</strong></div>}{data.order.partnerSource.qq && <div><span>QQ</span><strong>{data.order.partnerSource.qq}</strong></div>}</> : <div><span>来源类型</span><strong>平台直营</strong></div>}</div>
-        <p className="admin-subtle">客户下单邮箱：{data.order.customerEmail || '旧订单未留邮箱'} · 本站已记账退款 {money(data.order.refundedCents ?? 0)}{data.order.refundHold && ' · 售后处理中，请前往退款与售后处理'}</p>
-        {data.order.platformStatus && <section className="admin-platform-status" aria-label="平台付款、充值与退款状态">
-          <div className="admin-platform-status-heading"><h3>平台订单状态</h3><Button variant="outline" size="sm" disabled={querying || loading} onClick={() => void queryPlatform()}><RefreshCw size={14} />{querying ? '同步中…' : '同步平台状态'}</Button></div>
-          {data.order.platformStatus.remoteId && <div className="admin-upstream-order"><span>上游单号</span><code>{data.order.platformStatus.remoteId}</code><CopyButton value={data.order.platformStatus.remoteId} label="复制上游单号" variant="outline" size="sm" /></div>}
-          <dl><div><dt>付款状态</dt><dd>{platformPaymentLabel(data.order.platformStatus.paymentStatus)}</dd></div><div><dt>平台已退金额</dt><dd>{money(data.order.platformStatus.refundedCents)}</dd></div><div><dt>最近核验</dt><dd>{data.order.platformStatus.checkedAt ? time(data.order.platformStatus.checkedAt) : '尚未核验'}</dd></div></dl>
-          {data.order.platformStatus.financialHold && <p className="admin-subtle">平台退款与本站账务待核对，充值和代理收益已冻结。</p>}
-          <Feedback error={queryError} />
-        </section>}
-        {data.order.platformStatus && <RechargeRecoveryPanel order={data.order} upstreamOrderId={data.order.platformStatus.remoteId} credential={data.order.rechargeCredential} onUpdated={() => { setRevision(v => v + 1); onUpdated() }} />}
-        {data.order.plan === 'gmail-account' && <GmailOrderPanel id={data.order.id} revision={revision} orderVersion={data.order.version} onSaved={() => { setRevision(v => v + 1); onUpdated() }} />}
-        {emailProduct(data.order.plan) && <EmailDeliveryPanel key={`delivery-${data.order.version}`} order={data.order} onSaved={() => { setRevision(v => v + 1); onUpdated() }} />}
-        <h3>处理记录</h3>
-        <ol className="admin-timeline">{data.events.map(event => <li key={event.id}><div><strong>{activityCopy(event.note || event.action)}</strong><time>{time(event.created_at)}</time></div><span>{event.actor === 'customer' ? '用户' : event.actor === 'system' ? '系统' : '管理员'} · {orderLabel({ ...data.order, status: event.to_status as keyof typeof ORDER_LABELS, fulfillment: undefined, refundedCents: 0, platformStatus: null, refundHold: false, redemptionBlocked: false })}</span></li>)}</ol>
-        {message && <p className="admin-success" role="status">{message}</p>}
-        <OrderActionForm key={`actions-${data.order.version}`} order={data.order} loading={loading} onRefresh={() => { setMessage(''); setRevision(v => v + 1) }} onSaved={result => { setMessage(result); setRevision(v => v + 1); onUpdated() }} />
-      </>}
+      <DialogHeader className="admin-detail-header"><DialogTitle ref={title} tabIndex={-1}>订单详情</DialogTitle><DialogDescription className="admin-full-id">{id}</DialogDescription></DialogHeader>
+      <div className="admin-detail-body">
+        <Feedback error={error} loading={loading} data={data} shape="detail" />
+        {data && <>
+          {Boolean(data.order.paymentSummary?.feeCents) && <p className="admin-subtle">商品金额 {money(Math.round(data.order.price * 100))} + 平台手续费 {money(data.order.paymentSummary!.feeCents)}（{data.order.paymentSummary!.feeBps / 100}%）</p>}
+          <div className="admin-detail-summary"><div><strong>{productName(data.order.plan)} · {data.order.planName}</strong><span>{time(data.order.createdAt)}</span></div><strong>{money(data.order.paymentSummary?.amountCents ?? Math.round(data.order.price * 100))}</strong></div>
+          <div className="admin-detail-flags"><span className={`status-pill status-${data.order.status}`}>{orderLabel(data.order)}</span><span className="admin-mode">{data.order.mode === 'demo' ? '历史测试记录 · 不计入收入' : '正式订单'}</span><SettlementBadge status={data.order.settlementStatus} /></div>
+            <div className="admin-order-source" aria-label="订单来源"><div><span>代理名称</span><strong>{data.order.partnerSource?.name ?? '平台订单'}</strong></div>{data.order.partnerSource ? <><div><span>专属链接标识</span><strong>{data.order.partnerSource.slug}</strong></div><div><span>代理邮箱</span><strong><a href={`mailto:${data.order.partnerSource.email}`}>{data.order.partnerSource.email}</a></strong></div>{data.order.partnerSource.wechat && <div><span>微信</span><strong>{data.order.partnerSource.wechat}</strong></div>}{data.order.partnerSource.qq && <div><span>QQ</span><strong>{data.order.partnerSource.qq}</strong></div>}</> : <div><span>来源类型</span><strong>平台直营</strong></div>}</div>
+          <p className="admin-subtle">客户下单邮箱：{data.order.customerEmail || '旧订单未留邮箱'} · 本站已记账退款 {money(data.order.refundedCents ?? 0)}{data.order.refundHold && ' · 售后处理中，请前往退款与售后处理'}</p>
+          {data.order.platformStatus && <section className="admin-platform-status" aria-label="平台付款、充值与退款状态">
+            <div className="admin-platform-status-heading"><h3>平台订单状态</h3><Button variant="outline" size="sm" disabled={querying || loading} onClick={() => void queryPlatform()}><RefreshCw size={14} />{querying ? '同步中…' : '同步平台状态'}</Button></div>
+            {data.order.platformStatus.remoteId && <div className="admin-upstream-order"><span>上游单号</span><code>{data.order.platformStatus.remoteId}</code><CopyButton value={data.order.platformStatus.remoteId} label="复制上游单号" variant="outline" size="sm" /></div>}
+            <dl><div><dt>付款状态</dt><dd>{platformPaymentLabel(data.order.platformStatus.paymentStatus)}</dd></div><div><dt>平台已退金额</dt><dd>{money(data.order.platformStatus.refundedCents)}</dd></div><div><dt>最近核验</dt><dd>{data.order.platformStatus.checkedAt ? time(data.order.platformStatus.checkedAt) : '尚未核验'}</dd></div></dl>
+            {data.order.platformStatus.financialHold && <p className="admin-subtle">平台退款与本站账务待核对，充值和代理收益已冻结。</p>}
+            <Feedback error={queryError} />
+          </section>}
+          {data.order.platformStatus && <RechargeRecoveryPanel order={data.order} upstreamOrderId={data.order.platformStatus.remoteId} credential={data.order.rechargeCredential} onUpdated={() => { setRevision(v => v + 1); onUpdated() }} />}
+          {data.order.plan === 'gmail-account' && <GmailOrderPanel id={data.order.id} revision={revision} orderVersion={data.order.version} onSaved={() => { setRevision(v => v + 1); onUpdated() }} />}
+          {emailProduct(data.order.plan) && <EmailDeliveryPanel key={`delivery-${data.order.version}`} order={data.order} onSaved={() => { setRevision(v => v + 1); onUpdated() }} />}
+          <h3>处理记录</h3>
+          <ol className="admin-timeline">{data.events.map(event => <li key={event.id}><div><strong>{activityCopy(event.note || event.action)}</strong><time>{time(event.created_at)}</time></div><span>{event.actor === 'customer' ? '用户' : event.actor === 'system' ? '系统' : '管理员'} · {orderLabel({ ...data.order, status: event.to_status as keyof typeof ORDER_LABELS, fulfillment: undefined, refundedCents: 0, platformStatus: null, refundHold: false, redemptionBlocked: false })}</span></li>)}</ol>
+          {message && <p className="admin-success" role="status">{message}</p>}
+          <OrderActionForm key={`actions-${data.order.version}`} order={data.order} loading={loading} footerTarget={footerEl} onRefresh={() => { setMessage(''); setRevision(v => v + 1) }} onSaved={result => { setMessage(result); setRevision(v => v + 1); onUpdated() }} />
+        </>}
+      </div>
+      {data && <div className="admin-detail-footer" ref={setFooterEl} />}
     </DialogContent>
   </Dialog>
 }
