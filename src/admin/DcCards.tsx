@@ -13,12 +13,15 @@ const statuses = { available: '未使用', locked: '使用中', used: '已使用
 const tabs = { ...statuses, disabled: '已停用', banned: '已作废' }
 const initial = { q: '', plan: '', status: 'available' }
 
-type Plan = { id: string; product: string; tier: string; label: string }
+type Plan = { id: string; product: 'gpt' | 'grok'; tier: string; label: string }
+type Region = { country: string; currency: string; label: string }
 type Card = {
   id: string
   prefix: string
   suffix: string
   plan: string
+  paymentCountry?: string
+  paymentCurrency?: string
   status: keyof typeof statuses
   state: string
   expiresAt: number | null
@@ -26,7 +29,14 @@ type Card = {
   orderId: string | null
   copyable: boolean
 }
-type Cards = { cards: Card[]; total: number; page: number; pageSize: number; plans: Plan[] }
+type Cards = {
+  cards: Card[]
+  total: number
+  page: number
+  pageSize: number
+  plans: Plan[]
+  regions?: Record<'gpt' | 'grok', Region[]>
+}
 type Modal =
   | { kind: 'generate' }
   | { kind: 'reveal'; card: Card }
@@ -59,6 +69,13 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
   const planOptions = plans.map(p => ({ value: p.id, label: p.label }))
   const [plan, setPlan] = useState('')
   const selectedPlan = plan || plans[0]?.id || ''
+  const selectedPlanInfo = plans.find(p => p.id === selectedPlan)
+  const productRegions = selectedPlanInfo ? (data?.regions?.[selectedPlanInfo.product] ?? []) : []
+  const regionOptions = productRegions.map(r => ({ value: r.country, label: r.label }))
+  const [paymentCountry, setPaymentCountry] = useState('')
+  const selectedCountry = productRegions.some(r => r.country === paymentCountry)
+    ? paymentCountry
+    : (productRegions[0]?.country ?? '')
 
   const [busy, setBusy] = useState(false)
   const [modal, setModal] = useState<Modal>()
@@ -115,6 +132,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
       const { codes } = await api<{ codes: string[] }>(endpoint, {
         action: 'generate',
         plan: selectedPlan,
+        ...(selectedCountry ? { paymentCountry: selectedCountry } : {}),
         totp: String(form.get('totp')).trim(),
         count: Number(form.get('count')),
         days: Number(form.get('days')),
@@ -207,7 +225,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
           />
           <Button type="submit" variant="outline">查询</Button>
           <Button type="button" variant="ghost" onClick={() => { setSearch(''); setQuery({ ...initial, status: query.status }); setPage(1) }}>重置</Button>
-          <Button type="button" disabled={busy || !plans.length} onClick={() => { setPlan(plans[0]?.id ?? ''); open({ kind: 'generate' }) }}>生成卡密</Button>
+          <Button type="button" disabled={busy || !plans.length} onClick={() => { setPlan(plans[0]?.id ?? ''); setPaymentCountry(''); open({ kind: 'generate' }) }}>生成卡密</Button>
         </form>
         {!modal && (failure || notice) && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-background rounded-xl border shadow-md px-4 py-3 pointer-events-none">{feedback}</div>}
         {error && <p role="alert" className="admin-error p-5">{error}</p>}
@@ -238,7 +256,14 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
                     ? <button type="button" className="block mt-1 max-w-36 break-all whitespace-normal text-left text-xs text-primary hover:underline cursor-pointer" onClick={() => onOrder(card.orderId!)}>{card.orderId}</button>
                     : <small className="block mt-1 max-w-36 break-all whitespace-normal select-all text-muted-foreground">{card.orderId}</small>)}
                 </td>
-                <td>{planMap[card.plan] ?? card.plan}</td>
+                <td>
+                  {planMap[card.plan] ?? card.plan}
+                  {card.paymentCountry && (
+                    <span className="block mt-1 text-xs text-muted-foreground">
+                      {card.paymentCountry}{card.paymentCurrency ? ` · ${card.paymentCurrency}` : ''}
+                    </span>
+                  )}
+                </td>
                 <td>{stateText}</td>
                 <td>
                   {card.expiresAt ? date(card.expiresAt) : '长期有效'}
@@ -277,14 +302,37 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
           </DialogHeader>
           <form className="sms-card-generation grid gap-4" onSubmit={generate}>
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <label className="grid min-w-0 gap-2 text-sm">生成数量<Input name="count" type="number" inputMode="numeric" min={1} max={100} defaultValue={10} required /></label>
               <div className="grid min-w-0 gap-2 text-sm">
                 <label htmlFor="dc-card-plan">商品与档位</label>
-                <AdminSelect id="dc-card-plan" label="商品与档位" options={planOptions} value={selectedPlan} onChange={setPlan} disabled={busy} />
+                <AdminSelect
+                  id="dc-card-plan"
+                  label="商品与档位"
+                  options={planOptions}
+                  value={selectedPlan}
+                  onChange={next => {
+                    const prevProduct = selectedPlanInfo?.product
+                    const nextProduct = plans.find(p => p.id === next)?.product
+                    setPlan(next)
+                    if (prevProduct !== nextProduct) setPaymentCountry('')
+                  }}
+                  disabled={busy}
+                />
               </div>
+              <div className="grid min-w-0 gap-2 text-sm">
+                <label htmlFor="dc-card-region">付款地区</label>
+                <AdminSelect
+                  id="dc-card-region"
+                  label="付款地区"
+                  options={regionOptions}
+                  value={selectedCountry}
+                  onChange={setPaymentCountry}
+                  disabled={busy || !regionOptions.length}
+                />
+              </div>
+              <label className="grid min-w-0 gap-2 text-sm">生成数量<Input name="count" type="number" inputMode="numeric" min={1} max={100} defaultValue={10} required /></label>
               <label className="grid min-w-0 gap-2 text-sm">有效期（天）<Input name="days" type="number" inputMode="numeric" min={1} max={3650} defaultValue={30} required /></label>
-              <label className="grid min-w-0 gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off" /></label>
             </div>
+            <label className="grid min-w-0 gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机（可选 4 位字母或数字）" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off" /></label>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
             <label className="grid gap-2 text-sm">身份验证器动态码
               <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required />

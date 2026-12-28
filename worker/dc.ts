@@ -9,7 +9,7 @@
 // double submit, cron and a webhook cannot create two supplier orders.
 import { ApiError, type Env } from './platform.ts'
 import { getOrder, type Order } from './order-state.ts'
-import { availableCard, dcPayment, dcPlanRoute, isDcPlan } from './dc-cards.ts'
+import { availableCard, dcMinCardUsd, dcPlanRoute, isDcPlan, resolveDcPayment, type DcPlanId } from './dc-cards.ts'
 import { activeZovoCardIds, activeZovoEnv, nextZovoCardIndex } from './channels.ts'
 import {
   SANDBOX_BASE, PRODUCTION_BASE,
@@ -47,6 +47,16 @@ async function configuredCardIds(env: Env) {
   return ids.filter(isValidCardToken)
 }
 
+async function orderPayment(env: Env, order: Order, plan: DcPlanId) {
+  try {
+    const row = await env.INTEREST_DB.prepare('SELECT payment_country FROM dc_cards WHERE order_id=?')
+      .bind(order.id).first<{ payment_country: string | null }>()
+    return resolveDcPayment(plan, row?.payment_country)
+  } catch {
+    return resolveDcPayment(plan)
+  }
+}
+
 // Zero-decline guard: ALWAYS verify card status, ChatGPT eligibility, and live
 // available_amount via GET /cards BEFORE calling POST /gpt-direct/orders.
 // Returns the single safest card to charge (never cascades retries on decline).
@@ -54,7 +64,9 @@ async function selectEligibleCard(
   auth: Awaited<ReturnType<typeof zovoAuth>>,
   orderedRawIds: string[],
   route: ReturnType<typeof dcPlanRoute>,
+  payment: { country: string; currency: string },
 ): Promise<number> {
+  const minCardUsd = dcMinCardUsd(route.id, payment)
   let cards: ZovoCardInfo[]
   try {
     cards = await listCards(auth)
@@ -83,7 +95,7 @@ async function selectEligibleCard(
       skippedBlocked++
       continue
     }
-    if (typeof info.balance === 'number' && info.balance < route.minCardUsd) {
+    if (typeof info.balance === 'number' && info.balance < minCardUsd) {
       skippedBalance++
       continue
     }
@@ -94,7 +106,7 @@ async function selectEligibleCard(
   }
   if (skippedBalance > 0) {
     throw new ApiError(
-      `付款卡片余额不足（当前套餐需至少 $${route.minCardUsd}），为避免拒付已拦截，请联系管理员补充卡内余额。`,
+      `付款卡片余额不足（当前套餐 ${payment.country}/${payment.currency} 需至少 $${minCardUsd}），为避免拒付已拦截，请联系管理员补充卡内余额。`,
       409,
     )
   }
@@ -253,8 +265,9 @@ export async function dcPrecheck(env: Env, order: Order, data: Record<string, un
   if (row.phase !== 'ready') throw new ApiError('该订单已提交，请刷新查看进度。', 409)
   const credential = normalizeCredential(data.credential)
   const route = dcPlanRoute(order.plan)
+  const payment = await orderPayment(env, order, order.plan)
   const auth = await zovoAuth(env, row.channel_id, await activeDcBase(env))
-  const result = await preflight(auth, credential, dcPayment(order.plan), { product: route.product, plan: route.tier })
+  const result = await preflight(auth, credential, payment, { product: route.product, plan: route.tier })
   const eligible = result.eligible !== false && !result.blocking_reason
   return {
     precheck: {
@@ -320,10 +333,10 @@ export async function dcSubmit(env: Env, order: Order, data: Record<string, unkn
       : [...rawCardIds.slice(startIndex), ...rawCardIds.slice(0, startIndex)]
     const auth = await zovoAuth(env, row.channel_id, zovoMode === 'production' ? PRODUCTION_BASE : SANDBOX_BASE)
     const route = dcPlanRoute(order.plan)
-    const cardId = await selectEligibleCard(auth, rotated, route)
+    const payment = await orderPayment(env, order, order.plan)
+    const cardId = await selectEligibleCard(auth, rotated, route, payment)
     const preflightToken = typeof data.precheckReceipt === 'string' && data.precheckReceipt.trim() ? data.precheckReceipt.trim() : undefined
     const pricingVersion = typeof data.pricingVersion === 'number' && Number.isFinite(data.pricingVersion) ? data.pricingVersion : undefined
-    const payment = dcPayment(order.plan)
     // Single-shot order creation: never auto-retry another card on failure to
     // avoid cascading payment declines and account risk restrictions.
     const created = await createOrder(auth, {

@@ -40,12 +40,76 @@ export const isDcPlan = (value: unknown): value is DcPlanId =>
 export function dcPlanRoute(plan: DcPlanId) {
   return DC_PLANS.find(p => p.id === plan)!
 }
+export type DcRegion = { country: string; currency: string; label: string }
+export const DC_PAYMENT_REGIONS: Record<'gpt' | 'grok', readonly DcRegion[]> = {
+  gpt: [
+    { country: 'PH', currency: 'PHP', label: '菲律宾 (PH · PHP)' },
+    { country: 'EG', currency: 'EGP', label: '埃及 (EG · EGP)' },
+    { country: 'CL', currency: 'CLP', label: '智利 (CL · CLP)' },
+    { country: 'MX', currency: 'MXN', label: '墨西哥 (MX · MXN)' },
+    { country: 'JP', currency: 'JPY', label: '日本 (JP · JPY)' },
+    { country: 'SE', currency: 'SEK', label: '瑞典 (SE · SEK)' },
+    { country: 'DE', currency: 'EUR', label: '德国 (DE · EUR)' },
+    { country: 'US', currency: 'USD', label: '美国 (US · USD)' },
+  ],
+  grok: [
+    { country: 'US', currency: 'USD', label: '美国 (US · USD)' },
+    { country: 'HK', currency: 'USD', label: '中国香港 (HK · USD)' },
+    { country: 'NG', currency: 'USD', label: '尼日利亚 (NG · USD)' },
+    { country: 'MX', currency: 'USD', label: '墨西哥 (MX · USD)' },
+    { country: 'BR', currency: 'USD', label: '巴西 (BR · USD)' },
+    { country: 'IL', currency: 'USD', label: '以色列 (IL · USD)' },
+  ],
+} as const
+
 // GPT uses PH/PHP by vendor default; Grok is a USD fixed-price product and must
-// be sent as US/USD or the vendor rejects the PHP default.
+// be sent as US/USD by default or the vendor rejects the PHP default.
 export function dcPayment(plan: DcPlanId) {
-  return plan.startsWith('zc-grok')
-    ? { country: 'US', currency: 'USD' }
-    : { country: 'PH', currency: 'PHP' }
+  const product = dcPlanRoute(plan).product
+  const def = DC_PAYMENT_REGIONS[product][0]
+  return { country: def.country, currency: def.currency }
+}
+
+export function resolveDcPayment(plan: DcPlanId, country?: string | null) {
+  const product = dcPlanRoute(plan).product
+  const list = DC_PAYMENT_REGIONS[product]
+  if (typeof country === 'string' && country.trim()) {
+    const upper = country.trim().toUpperCase()
+    const hit = list.find(r => r.country === upper)
+    if (hit) return { country: hit.country, currency: hit.currency }
+  }
+  return { country: list[0].country, currency: list[0].currency }
+}
+
+// Region-aware zero-decline card balance floor (USD).
+// Calibrated to actual regional checkout costs (e.g. PH Plus ~₱982 ≈ $17,
+// PH Pro 20x ~₱8,920 ≈ $152) so cards with sufficient funds for low-price
+// regions are not falsely blocked while clearly underfunded cards never hit
+// ZovoCard createOrder.
+const PH_GPT_MIN_USD: Partial<Record<DcPlanId, number>> = {
+  'zc-gpt-go': 5,
+  'zc-gpt-plus': 17,
+  'zc-gpt-pro5x': 95,
+  'zc-gpt-pro20x': 150,
+  'zc-gpt-pro50x': 480,
+}
+const LOW_FX_GPT_MIN_USD: Partial<Record<DcPlanId, number>> = {
+  'zc-gpt-go': 4,
+  'zc-gpt-plus': 15,
+  'zc-gpt-pro5x': 80,
+  'zc-gpt-pro20x': 140,
+  'zc-gpt-pro50x': 420,
+}
+const LOW_FX_GPT_COUNTRIES = new Set(['EG', 'CL', 'MX', 'JP'])
+
+export function dcMinCardUsd(plan: DcPlanId, payment: { country: string; currency: string }) {
+  const route = dcPlanRoute(plan)
+  if (route.product === 'gpt') {
+    const upper = payment.country.toUpperCase()
+    if (upper === 'PH' && PH_GPT_MIN_USD[plan] !== undefined) return PH_GPT_MIN_USD[plan]!
+    if (LOW_FX_GPT_COUNTRIES.has(upper) && LOW_FX_GPT_MIN_USD[plan] !== undefined) return LOW_FX_GPT_MIN_USD[plan]!
+  }
+  return route.minCardUsd
 }
 
 async function cardKey(env: Env) {
@@ -147,16 +211,30 @@ function listCards(request: Request, env: Env) {
   return (async () => {
     const count = await db.prepare('SELECT COUNT(*) AS n FROM dc_cards' + where).bind(...args).first<{ n: number }>()
     const rows = await db.prepare(
-      `SELECT id,prefix,suffix,plan,status,state,expires_at AS expiresAt,created_at AS createdAt,order_id AS orderId,
+      `SELECT id,prefix,suffix,plan,payment_country AS paymentCountry,payment_currency AS paymentCurrency,
+        status,state,expires_at AS expiresAt,created_at AS createdAt,order_id AS orderId,
         ciphertext IS NOT NULL AS copyable FROM dc_cards${where}
        ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`,
-    ).bind(...args, pageSize, (page - 1) * pageSize).all<{ copyable: number; expiresAt: number | null; status: string; state: string }>()
+    ).bind(...args, pageSize, (page - 1) * pageSize).all<{
+      plan: string
+      paymentCountry: string | null
+      paymentCurrency: string | null
+      copyable: number
+      expiresAt: number | null
+      status: string
+      state: string
+    }>()
     return json({
-      cards: rows.results.map(r => ({
-        ...r,
-        copyable: !!r.copyable && r.status === 'available' && r.state !== 'banned' && (r.expiresAt === null || r.expiresAt > now),
-      })),
-      total: count?.n ?? 0, page, pageSize, plans: DC_PLANS,
+      cards: rows.results.map(r => {
+        const resolved = isDcPlan(r.plan) ? resolveDcPayment(r.plan, r.paymentCountry) : { country: r.paymentCountry ?? '', currency: r.paymentCurrency ?? '' }
+        return {
+          ...r,
+          paymentCountry: resolved.country,
+          paymentCurrency: resolved.currency,
+          copyable: !!r.copyable && r.status === 'available' && r.state !== 'banned' && (r.expiresAt === null || r.expiresAt > now),
+        }
+      }),
+      total: count?.n ?? 0, page, pageSize, plans: DC_PLANS, regions: DC_PAYMENT_REGIONS,
     })
   })()
 }
@@ -173,6 +251,12 @@ export async function dcCards(request: Request, env: Env) {
   if (data.action === 'generate') {
     const plan = data.plan
     if (!isDcPlan(plan)) throw new ApiError('请选择有效的直充商品与档位。')
+    const product = dcPlanRoute(plan).product
+    const rawCountry = typeof data.paymentCountry === 'string' ? data.paymentCountry.trim().toUpperCase() : ''
+    if (rawCountry && !DC_PAYMENT_REGIONS[product].some(r => r.country === rawCountry)) {
+      throw new ApiError('请选择当前商品支持的付款地区。')
+    }
+    const payment = resolveDcPayment(plan, rawCountry || undefined)
     const count = data.count, days = data.days
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100 ||
         typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 3650)
@@ -183,11 +267,11 @@ export async function dcCards(request: Request, env: Env) {
     const key = await cardKey(env), prefix = data.prefix.toUpperCase()
     const cards = await Promise.all(Array.from({ length: count }, () => seal(key, plan, prefix)))
     await db.batch([
-      db.prepare(`INSERT INTO dc_cards(id,digest,suffix,prefix,plan,ciphertext,expires_at,created_at)
+      db.prepare(`INSERT INTO dc_cards(id,digest,suffix,prefix,plan,payment_country,payment_currency,ciphertext,expires_at,created_at)
         SELECT json_extract(value,'$.id'),json_extract(value,'$.digest'),json_extract(value,'$.suffix'),
-          json_extract(value,'$.prefix'),?,json_extract(value,'$.ciphertext'),?,? FROM json_each(?)`)
-        .bind(plan, now + days * 86400000, now, JSON.stringify(cards.map(c => c.record))),
-      audit('generate', cards[0].record.id, JSON.stringify({ count, plan, days })),
+          json_extract(value,'$.prefix'),?,?,?,json_extract(value,'$.ciphertext'),?,? FROM json_each(?)`)
+        .bind(plan, payment.country, payment.currency, now + days * 86400000, now, JSON.stringify(cards.map(c => c.record))),
+      audit('generate', cards[0].record.id, JSON.stringify({ count, plan, days, paymentCountry: payment.country, paymentCurrency: payment.currency })),
     ])
     return json({ codes: cards.map(c => c.code) })
   }

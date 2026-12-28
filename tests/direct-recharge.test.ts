@@ -573,12 +573,12 @@ test('direct recharge: zero-decline guard blocks underfunded/blocked cards pre-o
     assert.equal((await submitNewOrder('C3')).res.order?.status, 'processing')
     assert.deepEqual(seenCardIds, [101, 102, 101])
 
-    // Zero-decline guarantee #1: when selected card has insufficient balance ($12 < $20),
+    // Zero-decline guarantee #1: when selected card has insufficient balance ($12 < $17 for PH/PHP Plus),
     // block BEFORE ever calling POST /gpt-direct/orders (0 declines!).
     db.prepare("UPDATE zovocard_settings SET sandbox_card_id='104' WHERE id=1").run()
     seenCardIds.length = 0
     const blockedLow = await submitNewOrder('D4')
-    assert.match(String(blockedLow.res.error), /余额不足.*\$20.*避免拒付/)
+    assert.match(String(blockedLow.res.error), /余额不足.*PH\/PHP.*\$17.*避免拒付/)
     assert.equal(seenCardIds.length, 0)
 
     // Zero-decline guarantee #2: ChatGPT-blocked card is intercepted pre-order (0 declines!).
@@ -643,6 +643,91 @@ test('admin zovocard API: saves multiple card IDs and lists cards via action=car
       id: 101, vmCardId: 'vc_one', label: '主卡', last4: '1234', currency: 'USD', balance: 88.5, status: 'active', active: true,
     })
     assert.equal(body.cards[1].active, false)
+  } finally {
+    globalThis.fetch = orig
+  }
+})
+
+test('direct recharge: per-card payment region binds at mint time, routes preflight/orders, and uses region-aware zero-decline threshold', async () => {
+  const { db, env, call } = await setup()
+  const totpSecret = generateTotpSecret()
+  ;(env as any).ADMIN_DEV_BYPASS = 'true'
+  ;(env as any).ORDER_TESTING_ENABLED = 'true'
+  ;(env as any).PUBLIC_SITE_ORIGIN = 'http://127.0.0.1:8796'
+  ;(env as any).ADMIN_USERNAME = 'admin'
+  ;(env as any).ADMIN_EMAIL = 'admin@example.test'
+  ;(env as any).ADMIN_TOTP_SECRET = totpSecret
+
+  const mint = async (plan: string, paymentCountry: string) => {
+    db.prepare('DELETE FROM admin_totp_usage').run()
+    const totp = await totpCode(totpSecret, Math.floor(Date.now() / 30000))
+    const res = await commerce(new Request('http://127.0.0.1:8796/api/admin/dc-cards', {
+      method: 'POST',
+      headers: { Origin: 'http://127.0.0.1:8796', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'generate', plan, paymentCountry, count: 1, days: 30, prefix: '', totp }),
+    }), env)
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { codes: string[] }).codes[0]
+  }
+
+  // 1. Mint a PH Plus card and a US Plus card; verify list returns their bound regions.
+  const phCode = await mint('zc-gpt-plus', 'PH')
+  const usCode = await mint('zc-gpt-plus', 'US')
+  const egCode = await mint('zc-gpt-plus', 'EG')
+  const listRes = await commerce(new Request('http://127.0.0.1:8796/api/admin/dc-cards?status=available', {
+    headers: { Origin: 'http://127.0.0.1:8796' },
+  }), env)
+  const listed = (await listRes.json()) as any
+  assert.ok(Array.isArray(listed.regions?.gpt) && listed.regions.gpt.some((r: any) => r.country === 'EG' && r.currency === 'EGP'))
+  assert.ok(Array.isArray(listed.regions?.grok) && listed.regions.grok.some((r: any) => r.country === 'HK' && r.currency === 'USD'))
+  const countries = listed.cards.map((c: any) => `${c.paymentCountry}/${c.paymentCurrency}`)
+  assert.ok(countries.includes('PH/PHP') && countries.includes('US/USD') && countries.includes('EG/EGP'))
+
+  // 2. With a $18 card: PH/PHP Plus ($17 floor) & EG/EGP Plus ($15 floor) succeed and forward exact country/currency;
+  //    US/USD Plus ($20 floor) is blocked BEFORE calling POST /gpt-direct/orders!
+  const seenPayments: Array<{ path: string; country: string; currency: string }> = []
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/cards?')) {
+      return new Response(JSON.stringify({ code: 0, data: { list: [{ id: 123, status: 'active', available_amount: 18 }] } }), { status: 200 })
+    }
+    const payload = init?.body ? JSON.parse(String(init.body)) : {}
+    if (url.endsWith('/gpt-direct/preflight')) {
+      seenPayments.push({ path: 'preflight', country: payload.payment_country, currency: payload.payment_currency })
+      return new Response(JSON.stringify({ code: 0, data: { eligible: true, preflight_token: 'pf_r', pricing_version: 1 } }), { status: 200 })
+    }
+    if (url.endsWith('/gpt-direct/orders')) {
+      seenPayments.push({ path: 'orders', country: payload.payment_country, currency: payload.payment_currency })
+      return new Response(JSON.stringify({ code: 0, data: { id: 88000 + seenPayments.length, status: 'processing' } }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 })
+  }) as typeof fetch
+
+  try {
+    // PH card ($18 >= $17) -> succeeds with PH/PHP
+    const phOrder = (await call('orders', { plan: 'zc-gpt-plus', email: 'ph@test.local', key: crypto.randomUUID(), cdk: phCode })).order.id as string
+    await call(`orders/${phOrder}/dc-precheck`, { credential: { mode: 'session', session: '{"accessToken":"t"}' } })
+    const phSub = await call(`orders/${phOrder}/dc-actions`, { action: 'submit', customerConfirmedEmail: true, credential: { mode: 'session', session: '{"accessToken":"t"}' } })
+    assert.equal(phSub.order?.status, 'processing')
+
+    // EG card ($18 >= $15) -> succeeds with EG/EGP
+    const egOrder = (await call('orders', { plan: 'zc-gpt-plus', email: 'eg@test.local', key: crypto.randomUUID(), cdk: egCode })).order.id as string
+    await call(`orders/${egOrder}/dc-precheck`, { credential: { mode: 'session', session: '{"accessToken":"t"}' } })
+    const egSub = await call(`orders/${egOrder}/dc-actions`, { action: 'submit', customerConfirmedEmail: true, credential: { mode: 'session', session: '{"accessToken":"t"}' } })
+    assert.equal(egSub.order?.status, 'processing')
+
+    // US card ($18 < $20) -> blocked BEFORE calling /gpt-direct/orders!
+    const usOrder = (await call('orders', { plan: 'zc-gpt-plus', email: 'us@test.local', key: crypto.randomUUID(), cdk: usCode })).order.id as string
+    const usSub = await call(`orders/${usOrder}/dc-actions`, { action: 'submit', customerConfirmedEmail: true, credential: { mode: 'session', session: '{"accessToken":"t"}' } })
+    assert.match(String(usSub.error), /余额不足.*US\/USD.*\$20.*避免拒付/)
+
+    assert.deepEqual(seenPayments, [
+      { path: 'preflight', country: 'PH', currency: 'PHP' },
+      { path: 'orders', country: 'PH', currency: 'PHP' },
+      { path: 'preflight', country: 'EG', currency: 'EGP' },
+      { path: 'orders', country: 'EG', currency: 'EGP' },
+    ])
   } finally {
     globalThis.fetch = orig
   }
