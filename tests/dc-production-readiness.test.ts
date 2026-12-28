@@ -271,6 +271,9 @@ test('production switch: production env routes via /prod relay prefix, isolates 
       relayToken: h.get('X-Relay-Token'),
       body: init?.body ? JSON.parse(init.body) : null,
     })
+    if (String(url).includes('/cards?')) {
+      return new Response(JSON.stringify({ code: 0, data: { list: [{ id: 1001, status: 'active', available_amount: 500 }] } }), { status: 200 })
+    }
     if (String(url).endsWith('/gpt-direct/orders')) {
       return new Response(JSON.stringify({ code: 0, data: { id: 60001, status: 'completed' } }), { status: 200 })
     }
@@ -303,11 +306,14 @@ test('production switch: production env routes via /prod relay prefix, isolates 
     assert.equal(seen[0].body.payment_country, 'US')
     assert.equal(seen[0].body.payment_currency, 'USD')
 
-    assert.equal(seen[1].url, 'https://zovo-relay.opensun.store/prod/openapi/v1/gpt-direct/orders')
+    assert.equal(seen[1].url, 'https://zovo-relay.opensun.store/prod/openapi/v1/cards?page=1&page_size=100')
     assert.equal(seen[1].key, 'sk_prod_secret_888')
-    assert.equal(seen[1].body.card_id, 1001)
-    assert.equal(seen[1].body.preflight_token, 'pf_prod_1')
-    assert.equal(seen[1].body.pricing_version, 2)
+
+    assert.equal(seen[2].url, 'https://zovo-relay.opensun.store/prod/openapi/v1/gpt-direct/orders')
+    assert.equal(seen[2].key, 'sk_prod_secret_888')
+    assert.equal(seen[2].body.card_id, 1001)
+    assert.equal(seen[2].body.preflight_token, 'pf_prod_1')
+    assert.equal(seen[2].body.pricing_version, 2)
   } finally {
     ;(globalThis as any).fetch = original
   }

@@ -14,7 +14,7 @@ import { activeZovoCardIds, activeZovoEnv, nextZovoCardIndex } from './channels.
 import {
   SANDBOX_BASE, PRODUCTION_BASE,
   createOrder, getOrder as getSupplierOrder, isSuccess, isTerminal,
-  listCards, preflight, resolveCardId, zovoAuth,
+  listCards, preflight, zovoAuth,
   type Credential, type SupplierOrder, type ZovoCardInfo,
 } from './zovocard/client.ts'
 
@@ -47,69 +47,64 @@ async function configuredCardIds(env: Env) {
   return ids.filter(isValidCardToken)
 }
 
-function isCardRetryableError(err: unknown): boolean {
-  if (!(err instanceof ApiError)) return false
-  // Only fall back to another card on explicit 4xx rejections (never 5xx/timeout,
-  // where the first card might already have created an order).
-  if (err.status < 400 || err.status >= 500) return false
-  return /INSUFFICIENT|BALANCE|CARD_FROZEN|CARD_DISABLED|CARD_INACTIVE|CARD_CLOSED|CARD_EXPIRED|CARD_LIMIT|CARD_NOT_FOUND|CARD_UNAVAILABLE|CARD_DECLINED|余额不足|额度不足|限额|卡片.*(冻结|停用|禁用|关闭|过期|不可用|不存在|拒付)/i.test(err.message)
-}
-
-async function resolveCandidateCards(
+// Zero-decline guard: ALWAYS verify card status, ChatGPT eligibility, and live
+// available_amount via GET /cards BEFORE calling POST /gpt-direct/orders.
+// Returns the single safest card to charge (never cascades retries on decline).
+async function selectEligibleCard(
   auth: Awaited<ReturnType<typeof zovoAuth>>,
   orderedRawIds: string[],
-): Promise<number[]> {
-  if (orderedRawIds.length === 1) {
-    return [await resolveCardId(auth, orderedRawIds[0])]
-  }
-  let cards: ZovoCardInfo[] | null = null
+  route: ReturnType<typeof dcPlanRoute>,
+): Promise<number> {
+  let cards: ZovoCardInfo[]
   try {
     cards = await listCards(auth)
-  } catch (e) {
-    // If any ID is a vm_card_id we cannot resolve it without /cards.
-    if (orderedRawIds.some(raw => !/^[1-9]\d*$/.test(raw))) throw e
+  } catch {
+    throw new ApiError('无法核验付款卡片余额，为避免拒付已暂停提交，请稍后重试。', 502)
   }
   const byId = new Map<string, ZovoCardInfo>()
   const byVm = new Map<string, ZovoCardInfo>()
-  if (cards) {
-    for (const c of cards) {
-      byId.set(String(c.id), c)
-      if (c.vmCardId) byVm.set(c.vmCardId, c)
-    }
+  for (const c of cards) {
+    byId.set(String(c.id), c)
+    if (c.vmCardId) byVm.set(c.vmCardId, c)
   }
-  const candidates: number[] = []
-  const seen = new Set<number>()
-  let skippedUnavailable = 0
+  let foundAny = false
+  let skippedBalance = 0
+  let skippedBlocked = 0
+  let skippedInactive = 0
   for (const raw of orderedRawIds) {
     const info = byId.get(raw) ?? byVm.get(raw)
-    if (info) {
-      if (!info.active || (typeof info.balance === 'number' && info.balance <= 0)) {
-        skippedUnavailable++
-        continue
-      }
-      if (!seen.has(info.id)) {
-        seen.add(info.id)
-        candidates.push(info.id)
-      }
+    if (!info) continue
+    foundAny = true
+    if (!info.active) {
+      skippedInactive++
       continue
     }
-    if (/^[1-9]\d*$/.test(raw)) {
-      const id = Number(raw)
-      if (!seen.has(id)) {
-        seen.add(id)
-        candidates.push(id)
-      }
+    if (route.product === 'gpt' && info.googleChatgptBlocked) {
+      skippedBlocked++
+      continue
     }
+    if (typeof info.balance === 'number' && info.balance < route.minCardUsd) {
+      skippedBalance++
+      continue
+    }
+    return info.id
   }
-  if (!candidates.length) {
+  if (!foundAny) {
+    throw new ApiError('未在直充账户中找到配置的付款卡片 ID。', 409)
+  }
+  if (skippedBalance > 0) {
     throw new ApiError(
-      skippedUnavailable > 0
-        ? '直充付款卡片余额不足或状态不可用，请检查卡片余额与状态。'
-        : '未在直充账户中找到配置的付款卡片 ID。',
+      `付款卡片余额不足（当前套餐需至少 $${route.minCardUsd}），为避免拒付已拦截，请联系管理员补充卡内余额。`,
       409,
     )
   }
-  return candidates
+  if (skippedBlocked > 0) {
+    throw new ApiError('所选付款卡片限制用于 ChatGPT 充值，为避免拒付已拦截，请更换其他卡片。', 409)
+  }
+  if (skippedInactive > 0) {
+    throw new ApiError('付款卡片当前状态不可用（已冻结或已停用），请联系管理员更换卡片。', 409)
+  }
+  throw new ApiError('暂无可用的付款卡片，请联系管理员核对卡片配置。', 409)
 }
 
 // The one ZovoCard channel allowed for this environment. Exactly one, like
@@ -325,30 +320,22 @@ export async function dcSubmit(env: Env, order: Order, data: Record<string, unkn
       : [...rawCardIds.slice(startIndex), ...rawCardIds.slice(0, startIndex)]
     const auth = await zovoAuth(env, row.channel_id, zovoMode === 'production' ? PRODUCTION_BASE : SANDBOX_BASE)
     const route = dcPlanRoute(order.plan)
-    const candidates = await resolveCandidateCards(auth, rotated)
+    const cardId = await selectEligibleCard(auth, rotated, route)
     const preflightToken = typeof data.precheckReceipt === 'string' && data.precheckReceipt.trim() ? data.precheckReceipt.trim() : undefined
     const pricingVersion = typeof data.pricingVersion === 'number' && Number.isFinite(data.pricingVersion) ? data.pricingVersion : undefined
     const payment = dcPayment(order.plan)
-    let created: SupplierOrder | undefined
-    for (let i = 0; i < candidates.length; i++) {
-      const cardId = candidates[i]
-      try {
-        created = await createOrder(auth, {
-          cardId,
-          product: route.product,
-          plan: route.tier,
-          credential,
-          clientRequestId: i === 0 ? order.id : `${order.id}-c${cardId}`,
-          payment,
-          preflightToken,
-          pricingVersion,
-        })
-        break
-      } catch (err) {
-        if (i < candidates.length - 1 && isCardRetryableError(err)) continue
-        throw err
-      }
-    }
+    // Single-shot order creation: never auto-retry another card on failure to
+    // avoid cascading payment declines and account risk restrictions.
+    const created = await createOrder(auth, {
+      cardId,
+      product: route.product,
+      plan: route.tier,
+      credential,
+      clientRequestId: order.id,
+      payment,
+      preflightToken,
+      pricingVersion,
+    })
     if (!created || !created.id || !Number.isFinite(created.id)) throw new ApiError('直充渠道返回异常。', 502)
     supplier = created
   } catch (e) {

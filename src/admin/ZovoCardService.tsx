@@ -14,6 +14,7 @@ type CardItem = {
   balance?: number
   status?: string
   active: boolean
+  googleChatgptBlocked?: boolean
 }
 type Result = {
   connected?: boolean
@@ -294,8 +295,8 @@ export function ZovoCardService({
               {(() => {
                 const selectedCount = parseCardList(cardIds[editEnv]).length
                 return selectedCount > 1
-                  ? `当前已选 ${selectedCount} 张卡：每单自动轮询切换下一张卡扣款，若轮到的卡不可用或余额不足将自动跳过并用下一张。`
-                  : '支持填写多张卡片 ID（逗号分隔）或点击「拉取卡片列表」勾选多张，系统将按订单轮询分摊扣款并自动跳过余额不足的卡。'
+                  ? `当前已选 ${selectedCount} 张卡（轮询分摊 + 零拒付保护）：下单前自动核验实时余额与状态，余额不足直接拦截不试扣，失败不连环换卡。`
+                  : '已开启零拒付保护：下单前自动核验所选卡片实时余额与状态，不够覆盖套餐直接拦截不发起扣款；支持只勾选 1 张手动切卡，或勾选多张轮询。'
               })()}
             </p>
             {cards && cards.length > 0 && (
@@ -338,7 +339,11 @@ export function ZovoCardService({
                               ? `${card.currency ? card.currency + ' ' : ''}${card.balance}`
                               : '—'}
                           </td>
-                          <td>{card.active ? (card.status || '正常') : `不可用 (${card.status || 'frozen'})`}</td>
+                          <td>
+                            {card.active
+                              ? (card.googleChatgptBlocked ? `${card.status || '正常'} · 限制 ChatGPT` : (card.status || '正常'))
+                              : `不可用 (${card.status || 'frozen'})`}
+                          </td>
                         </tr>
                       )
                     })}

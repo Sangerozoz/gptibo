@@ -280,6 +280,12 @@ test('direct recharge e2e: large >4KB Session preflight -> submit passes preflig
         },
       }), { status: 200 })
     }
+    if (u.includes('/cards?')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { list: [{ id: 123, status: 'active', available_amount: 500 }] },
+      }), { status: 200 })
+    }
     if (u.endsWith('/gpt-direct/orders') && init?.method === 'POST') {
       createBody = JSON.parse(init.body)
       return new Response(JSON.stringify({
@@ -351,7 +357,13 @@ test('direct recharge: transient submit error rolls back to ready for retry; syn
 
   const original = globalThis.fetch
   let attempt = 0
-  ;(globalThis as any).fetch = async () => {
+  ;(globalThis as any).fetch = async (url: any) => {
+    if (String(url).includes('/cards?')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { list: [{ id: 123, status: 'active', available_amount: 500 }] },
+      }), { status: 200 })
+    }
     attempt++
     if (attempt === 1) {
       return new Response(JSON.stringify({ code: 400, error_code: 'GPT_DIRECT_ORDER_REJECTED', msg: 'card busy' }), { status: 400 })
@@ -497,18 +509,23 @@ test('direct recharge: unlisted Go plan is hidden from public /api/catalog yet v
   assert.equal((db.prepare('SELECT price_cents FROM orders WHERE id=?').get(orderRes.order.id) as any).price_cents, 5900)
 })
 
-test('direct recharge: multi-card round-robin rotates across orders, skips empty/frozen cards, and falls back on 4xx balance errors', async () => {
+test('direct recharge: zero-decline guard blocks underfunded/blocked cards pre-order, rotates eligible cards, and never cascades retries on decline', async () => {
   const { db, env, call } = await setup()
   db.prepare(
     `INSERT INTO zovocard_settings(id,env,sandbox_card_id,production_card_id,updated_at)
-     VALUES(1,'sandbox','101,102,103,104',NULL,?)
+     VALUES(1,'sandbox','101,102,103,104,105',NULL,?)
      ON CONFLICT(id) DO UPDATE SET sandbox_card_id=excluded.sandbox_card_id,updated_at=excluded.updated_at`,
   ).run(Date.now())
 
   const seenCardIds: number[] = []
-  const seenClientReqIds: string[] = []
-  let failCard102Insufficient = false
-  let failSessionInvalid = false
+  let mockCards = [
+    { id: 101, vm_card_id: 'vc_101', status: 'active', available_amount: 50, currency: 'USD', last4: '1111' },
+    { id: 102, vm_card_id: 'vc_102', status: 'active', available_amount: 25, currency: 'USD', last4: '2222' },
+    { id: 103, vm_card_id: 'vc_103', status: 'frozen', available_amount: 100, currency: 'USD', last4: '3333' },
+    { id: 104, vm_card_id: 'vc_104', status: 'active', available_amount: 12, currency: 'USD', last4: '4444' }, // < $20 for Plus!
+    { id: 105, vm_card_id: 'vc_105', status: 'active', available_amount: 80, google_chatgpt_blocked: true, currency: 'USD', last4: '5555' },
+  ]
+  let failCard102Declined = false
 
   const orig = globalThis.fetch
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -516,26 +533,14 @@ test('direct recharge: multi-card round-robin rotates across orders, skips empty
     if (url.includes('/cards?')) {
       return new Response(JSON.stringify({
         code: 0,
-        data: {
-          list: [
-            { id: 101, vm_card_id: 'vc_101', status: 'active', balance: 50, currency: 'USD', last4: '1111' },
-            { id: 102, vm_card_id: 'vc_102', status: 'active', balance: 25, currency: 'USD', last4: '2222' },
-            { id: 103, vm_card_id: 'vc_103', status: 'frozen', balance: 100, currency: 'USD', last4: '3333' },
-            { id: 104, vm_card_id: 'vc_104', status: 'active', balance: 0, currency: 'USD', last4: '4444' },
-          ],
-          total: 4,
-        },
+        data: { list: mockCards, total: mockCards.length },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (url.endsWith('/gpt-direct/orders') && init?.method === 'POST') {
-      const payload = JSON.parse(String(init.body)) as { card_id: number; client_request_id: string }
+      const payload = JSON.parse(String(init.body)) as { card_id: number }
       seenCardIds.push(payload.card_id)
-      seenClientReqIds.push(payload.client_request_id)
-      if (failSessionInvalid) {
-        return new Response(JSON.stringify({ code: 400, error_code: 'GPT_SESSION_INVALID', msg: 'Session 已过期' }), { status: 400 })
-      }
-      if (failCard102Insufficient && payload.card_id === 102) {
-        return new Response(JSON.stringify({ code: 400, error_code: 'CARD_INSUFFICIENT_BALANCE', msg: '卡片余额不足' }), { status: 400 })
+      if (failCard102Declined && payload.card_id === 102) {
+        return new Response(JSON.stringify({ code: 400, error_code: 'CARD_DECLINED', msg: '卡片拒付' }), { status: 400 })
       }
       return new Response(JSON.stringify({
         code: 0,
@@ -560,36 +565,35 @@ test('direct recharge: multi-card round-robin rotates across orders, skips empty
       }
     }
 
-    // Order 1 -> cursor 0 -> card 101 (103 frozen, 104 balance=0 are skipped)
-    const o1 = await submitNewOrder('A1')
-    assert.equal(o1.res.order?.status, 'processing')
+    // Order 1 -> cursor 0 -> card 101
+    assert.equal((await submitNewOrder('A1')).res.order?.status, 'processing')
     // Order 2 -> cursor 1 -> card 102
-    const o2 = await submitNewOrder('B2')
-    assert.equal(o2.res.order?.status, 'processing')
-    // Order 3 -> cursor 2 -> starts at 103 (frozen -> skip), 104 (0 balance -> skip), lands on 101!
-    const o3 = await submitNewOrder('C3')
-    assert.equal(o3.res.order?.status, 'processing')
+    assert.equal((await submitNewOrder('B2')).res.order?.status, 'processing')
+    // Order 3 -> cursor 2 -> skips 103 (frozen), 104 ($12 < $20), 105 (ChatGPT blocked) -> lands on 101!
+    assert.equal((await submitNewOrder('C3')).res.order?.status, 'processing')
     assert.deepEqual(seenCardIds, [101, 102, 101])
 
-    // Order 4 -> cursor 3 -> 104(skip), 101(ok). Now test cursor 1 with card 102 returning 4xx INSUFFICIENT_BALANCE -> auto-falls back to 101!
-    await submitNewOrder('D4') // cursor 3 -> 101
-    await submitNewOrder('E5') // cursor 0 -> 101
+    // Zero-decline guarantee #1: when selected card has insufficient balance ($12 < $20),
+    // block BEFORE ever calling POST /gpt-direct/orders (0 declines!).
+    db.prepare("UPDATE zovocard_settings SET sandbox_card_id='104' WHERE id=1").run()
     seenCardIds.length = 0
-    seenClientReqIds.length = 0
-    failCard102Insufficient = true
-    const o6 = await submitNewOrder('F6') // cursor 1 -> tries 102 (4xx insufficient) -> falls back to 101!
-    assert.equal(o6.res.order?.status, 'processing')
-    assert.deepEqual(seenCardIds, [102, 101])
-    assert.equal(seenClientReqIds[0], o6.orderId)
-    assert.equal(seenClientReqIds[1], `${o6.orderId}-c101`)
+    const blockedLow = await submitNewOrder('D4')
+    assert.match(String(blockedLow.res.error), /余额不足.*\$20.*避免拒付/)
+    assert.equal(seenCardIds.length, 0)
 
-    // Non-card error (GPT_SESSION_INVALID) must NOT retry on another card.
-    seenCardIds.length = 0
-    failCard102Insufficient = false
-    failSessionInvalid = true
-    const o7 = await submitNewOrder('G7')
-    assert.ok(o7.res.error)
-    assert.equal(seenCardIds.length, 1)
+    // Zero-decline guarantee #2: ChatGPT-blocked card is intercepted pre-order (0 declines!).
+    db.prepare("UPDATE zovocard_settings SET sandbox_card_id='105' WHERE id=1").run()
+    const blockedGpt = await submitNewOrder('E5')
+    assert.match(String(blockedGpt.res.error), /限制用于 ChatGPT.*避免拒付/)
+    assert.equal(seenCardIds.length, 0)
+
+    // Zero-decline guarantee #3: if a card still fails on POST /gpt-direct/orders,
+    // NEVER cascade a retry to a second card!
+    db.prepare("UPDATE zovocard_settings SET sandbox_card_id='102,101', sandbox_card_cursor=0 WHERE id=1").run()
+    failCard102Declined = true
+    const declined = await submitNewOrder('F6')
+    assert.match(String(declined.res.error), /CARD_DECLINED/)
+    assert.deepEqual(seenCardIds, [102])
   } finally {
     globalThis.fetch = orig
   }

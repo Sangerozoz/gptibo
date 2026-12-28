@@ -18,21 +18,21 @@ const randomPrefix = () => Array.from(random(4), v => alphabet[v % 32]).join('')
 // prevents an admin form from accidentally minting a card for a 5SIM or legacy
 // recharge plan, which would break the routing assumptions in dc.ts.
 export const DC_PLANS = [
-  { id: 'zc-gpt-plus', product: 'gpt' as const, tier: 'plus', label: 'ChatGPT Plus' },
-  { id: 'zc-gpt-pro5x', product: 'gpt' as const, tier: 'pro_5x', label: 'ChatGPT Pro 5×' },
-  { id: 'zc-gpt-pro20x', product: 'gpt' as const, tier: 'pro_20x', label: 'ChatGPT Pro 20×' },
-  { id: 'zc-gpt-pro50x', product: 'gpt' as const, tier: 'pro_50x', label: 'ChatGPT Pro 50×' },
-  { id: 'zc-gpt-go', product: 'gpt' as const, tier: 'go', label: 'ChatGPT Go（隐藏套餐）' },
-  { id: 'zc-gpt-credit250', product: 'gpt' as const, tier: 'credit250', label: 'GPT 积分 · 250' },
-  { id: 'zc-gpt-credit500', product: 'gpt' as const, tier: 'credit500', label: 'GPT 积分 · 500' },
-  { id: 'zc-gpt-credit1000', product: 'gpt' as const, tier: 'credit1000', label: 'GPT 积分 · 1000' },
-  { id: 'zc-gpt-credit2500', product: 'gpt' as const, tier: 'credit2500', label: 'GPT 积分 · 2500' },
-  { id: 'zc-gpt-credit5000', product: 'gpt' as const, tier: 'credit5000', label: 'GPT 积分 · 5000' },
-  { id: 'zc-gpt-credit25000', product: 'gpt' as const, tier: 'credit25000', label: 'GPT 积分 · 25000' },
-  { id: 'zc-grok-plus', product: 'grok' as const, tier: 'plus_monthly', label: 'Grok Plus 月付' },
-  { id: 'zc-grok-premium', product: 'grok' as const, tier: 'premium_monthly', label: 'Grok Premium 月付' },
-  { id: 'zc-grok-super', product: 'grok' as const, tier: 'super_monthly', label: 'Grok Super 月付' },
-  { id: 'zc-grok-ultra', product: 'grok' as const, tier: 'ultra_monthly', label: 'Grok Ultra 月付' },
+  { id: 'zc-gpt-plus', product: 'gpt' as const, tier: 'plus', label: 'ChatGPT Plus', minCardUsd: 20 },
+  { id: 'zc-gpt-pro5x', product: 'gpt' as const, tier: 'pro_5x', label: 'ChatGPT Pro 5×', minCardUsd: 100 },
+  { id: 'zc-gpt-pro20x', product: 'gpt' as const, tier: 'pro_20x', label: 'ChatGPT Pro 20×', minCardUsd: 200 },
+  { id: 'zc-gpt-pro50x', product: 'gpt' as const, tier: 'pro_50x', label: 'ChatGPT Pro 50×', minCardUsd: 500 },
+  { id: 'zc-gpt-go', product: 'gpt' as const, tier: 'go', label: 'ChatGPT Go（隐藏套餐）', minCardUsd: 6 },
+  { id: 'zc-gpt-credit250', product: 'gpt' as const, tier: 'credit250', label: 'GPT 积分 · 250', minCardUsd: 10 },
+  { id: 'zc-gpt-credit500', product: 'gpt' as const, tier: 'credit500', label: 'GPT 积分 · 500', minCardUsd: 20 },
+  { id: 'zc-gpt-credit1000', product: 'gpt' as const, tier: 'credit1000', label: 'GPT 积分 · 1000', minCardUsd: 40 },
+  { id: 'zc-gpt-credit2500', product: 'gpt' as const, tier: 'credit2500', label: 'GPT 积分 · 2500', minCardUsd: 100 },
+  { id: 'zc-gpt-credit5000', product: 'gpt' as const, tier: 'credit5000', label: 'GPT 积分 · 5000', minCardUsd: 200 },
+  { id: 'zc-gpt-credit25000', product: 'gpt' as const, tier: 'credit25000', label: 'GPT 积分 · 25000', minCardUsd: 1000 },
+  { id: 'zc-grok-plus', product: 'grok' as const, tier: 'plus_monthly', label: 'Grok Plus 月付', minCardUsd: 8 },
+  { id: 'zc-grok-premium', product: 'grok' as const, tier: 'premium_monthly', label: 'Grok Premium 月付', minCardUsd: 30 },
+  { id: 'zc-grok-super', product: 'grok' as const, tier: 'super_monthly', label: 'Grok Super 月付', minCardUsd: 100 },
+  { id: 'zc-grok-ultra', product: 'grok' as const, tier: 'ultra_monthly', label: 'Grok Ultra 月付', minCardUsd: 200 },
 ] as const
 export type DcPlanId = (typeof DC_PLANS)[number]['id']
 export const isDcPlan = (value: unknown): value is DcPlanId =>

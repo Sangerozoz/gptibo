@@ -242,6 +242,7 @@ export type ZovoCardInfo = {
   balance?: number
   status?: string
   active: boolean
+  googleChatgptBlocked?: boolean
 }
 
 const INACTIVE_CARD_STATUSES = new Set([
@@ -306,7 +307,9 @@ function normalizeCardInfo(raw: unknown): ZovoCardInfo | null {
       ? !INACTIVE_CARD_STATUSES.has(status.toLowerCase())
       : true
 
-  return { id, vmCardId, label, last4, currency, balance, status, active }
+  const googleChatgptBlocked = item.google_chatgpt_blocked === true
+
+  return { id, vmCardId, label, last4, currency, balance, status, active, ...(googleChatgptBlocked ? { googleChatgptBlocked: true } : {}) }
 }
 
 export async function listCards(auth: Auth): Promise<ZovoCardInfo[]> {
