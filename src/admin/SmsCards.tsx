@@ -115,7 +115,7 @@ export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardO
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     const form=new FormData(e.currentTarget)
     void run(async()=>{
-      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',trial:trialEnabled===true&&form.has('trial'),country,totp:String(form.get('totp')),
+      const {codes}=await api<{codes:string[]}>(endpoint,{action:'generate',trial:trialEnabled===true&&form.has('trial'),country,
         count:Number(form.get('count')),days:Number(form.get('days')),prefix:String(form.get('prefix')).trim()})
       open({kind:'codes',codes})
       reset()
@@ -297,9 +297,6 @@ export function SmsCards({revision,cardOnly,trialEnabled}:{revision:number;cardO
             </div>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
             {trialEnabled && !cardOnly && country==='MX' && <label className="text-sm"><input name="trial" type="checkbox" /> 真实取号测试（限 1 张）<span className="block admin-subtle">限管理员手动取号，点击取号即提交，最高 0.5 渠道原币。生成和验卡不扣费。</span></label>}
-            <label className="grid gap-2 text-sm">身份验证器动态码
-              <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required/>
-            </label>
             {feedback}
             <Button type="submit" disabled={busy}>{busy?'生成中…':'确认生成'}</Button>
           </form>

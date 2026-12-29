@@ -39,7 +39,6 @@ type Cards = {
 }
 type Modal =
   | { kind: 'generate' }
-  | { kind: 'reveal'; card: Card }
   | { kind: 'state'; state: 'disabled' | 'enabled' | 'banned'; card: Card }
   | { kind: 'codes'; codes: string[]; title?: string }
 
@@ -133,7 +132,6 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
         action: 'generate',
         plan: selectedPlan,
         ...(selectedCountry ? { paymentCountry: selectedCountry } : {}),
-        totp: String(form.get('totp')).trim(),
         count: Number(form.get('count')),
         days: Number(form.get('days')),
         prefix: String(form.get('prefix')).trim().toUpperCase(),
@@ -143,29 +141,23 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
       setRefresh(v => v + 1)
     })
   }
-  function revealCard(e: FormEvent<HTMLFormElement>, card: Card) {
-    e.preventDefault()
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    const form = new FormData(e.currentTarget)
+  function revealCard(card: Card) {
     void run(async () => {
       const { code } = await api<{ code: string }>(endpoint, {
         action: 'reveal',
         id: card.id,
-        totp: String(form.get('totp')).trim(),
       })
       open({ kind: 'codes', codes: [code], title: `直充卡密 · ${masked(card)}` })
     })
   }
   function setCardState(e: FormEvent<HTMLFormElement>, card: Card, nextState: 'disabled' | 'enabled' | 'banned') {
     e.preventDefault()
-    const form = new FormData(e.currentTarget)
     const label = nextState === 'disabled' ? '已停用' : nextState === 'enabled' ? '已重新启用' : '已永久作废'
     void run(async () => {
       await api(endpoint, {
         action: 'set-state',
         state: nextState,
         id: card.id,
-        totp: String(form.get('totp')).trim(),
       })
       open()
       setNotice(masked(card) + ' ' + label)
@@ -250,7 +242,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
                 <td>
                   <div className="flex items-center gap-1">
                     <code>{masked(card)}</code>
-                    {revealable && <Button size="icon" variant="ghost" aria-label={'查看并复制 ' + masked(card)} title="查看完整卡密" disabled={pending} onClick={() => open({ kind: 'reveal', card })}><Copy size={14} /></Button>}
+                    {revealable && <Button size="icon" variant="ghost" aria-label={'查看并复制 ' + masked(card)} title="查看完整卡密" disabled={pending} onClick={() => revealCard(card)}><Copy size={14} /></Button>}
                   </div>
                   {card.orderId && (onOrder
                     ? <button type="button" className="block mt-1 max-w-36 break-all whitespace-normal text-left text-xs text-primary hover:underline cursor-pointer" onClick={() => onOrder(card.orderId!)}>{card.orderId}</button>
@@ -271,7 +263,7 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
                 </td>
                 <td>
                   <div className="flex gap-2 items-center">
-                    <Button variant="outline" disabled={pending || !revealable} onClick={() => open({ kind: 'reveal', card })}>查看卡密</Button>
+                    <Button variant="outline" disabled={pending || !revealable} onClick={() => revealCard(card)}>查看卡密</Button>
                     {enableable
                       ? <Button variant="outline" disabled={pending} onClick={() => open({ kind: 'state', state: 'enabled', card })}>启用</Button>
                       : <Button variant="ghost" disabled={pending || !disableable} onClick={() => open({ kind: 'state', state: 'disabled', card })}>停用</Button>}
@@ -334,35 +326,15 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
             </div>
             <label className="grid min-w-0 gap-2 text-sm">卡密前缀<Input name="prefix" placeholder="默认随机（可选 4 位字母或数字）" maxLength={4} pattern="[A-Za-z0-9]{4}" title="请填写 4 位字母或数字" autoComplete="off" /></label>
             <p className="admin-subtle">一次最多 100 张。前缀留空随机生成，也可填写 4 位英文字母或数字。</p>
-            <label className="grid gap-2 text-sm">身份验证器动态码
-              <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required />
-            </label>
             {feedback}
             <Button type="submit" disabled={busy || !selectedPlan}>{busy ? '生成中…' : '确认生成'}</Button>
-          </form>
-        </>}
-
-        {modal?.kind === 'reveal' && <>
-          <DialogHeader>
-            <DialogTitle>查看直充卡密</DialogTitle>
-            <DialogDescription>{masked(modal.card)} · {planMap[modal.card.plan] ?? modal.card.plan}。查看完整明文需验证身份验证器动态码。</DialogDescription>
-          </DialogHeader>
-          <form className="sms-card-generation grid gap-4" onSubmit={e => revealCard(e, modal.card)}>
-            <label className="grid gap-2 text-sm">身份验证器动态码
-              <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required autoFocus />
-            </label>
-            {feedback}
-            <div className="flex justify-end gap-3">
-              <Button type="button" variant="outline" disabled={busy} onClick={() => open()}>取消</Button>
-              <Button type="submit" disabled={busy}>{busy ? '验证中…' : '确认查看'}</Button>
-            </div>
           </form>
         </>}
 
         {modal?.kind === 'codes' && <>
           <DialogHeader>
             <DialogTitle>{modal.title ?? `直充卡密 · ${modal.codes.length} 张`}</DialogTitle>
-            <DialogDescription>每行一张，关闭后仍可在卡密列表中通过二次验证查看。</DialogDescription>
+            <DialogDescription>每行一张，关闭后仍可在卡密列表中查看。</DialogDescription>
           </DialogHeader>
           <textarea className="w-full min-h-24 max-h-[min(240px,38dvh)] resize-none overflow-y-auto rounded-xl border bg-muted/30 p-3 font-mono text-xs leading-relaxed" aria-label="完整卡密" readOnly rows={Math.min(8, Math.max(2, modal.codes.length + 1))} value={modal.codes.join('\n')} onFocus={e => e.currentTarget.select()} />
           {feedback}
@@ -388,9 +360,6 @@ export function DcCards({ revision, onOrder }: { revision: number; onOrder?: (id
             </DialogDescription>
           </DialogHeader>
           <form className="sms-card-generation grid gap-4" onSubmit={e => setCardState(e, modal.card, modal.state)}>
-            <label className="grid gap-2 text-sm">身份验证器动态码
-              <Input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位动态码" required autoFocus />
-            </label>
             {feedback}
             <div className="flex justify-end gap-3">
               <Button type="button" variant="outline" disabled={busy} onClick={() => open()}>取消</Button>

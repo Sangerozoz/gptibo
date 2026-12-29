@@ -6,6 +6,7 @@ import { commerce } from '../worker/commerce.ts'
 import { hash, type Env } from '../worker/platform.ts'
 import { balance, createOrder, plans, preflight, resolveCardId, zovoAuth, type SupplierOrder } from '../worker/zovocard/client.ts'
 import { generateTotpSecret, totpCode } from '../worker/totp.ts'
+import { seedAdminEmailCode } from './admin-email-fixture.ts'
 
 const CARD_KEY = 'a'.repeat(64)
 const MASTER_KEY = 'b'.repeat(64)
@@ -738,4 +739,67 @@ test('direct recharge: per-card payment region binds at mint time, routes prefli
   } finally {
     globalThis.fetch = orig
   }
+})
+
+test('admin dc-cards: generate, reveal, disable/enable, and ban work without TOTP for authenticated admin, log audit, and reject unauthenticated/non-admin callers', async () => {
+  const { db, env } = await setup()
+  const totpSecret = generateTotpSecret()
+  ;(env as any).ADMIN_DEV_BYPASS = 'false'
+  ;(env as any).ORDER_TESTING_ENABLED = 'false'
+  ;(env as any).PUBLIC_SITE_ORIGIN = 'https://admin.example.test'
+  ;(env as any).ADMIN_USERNAME = 'admin'
+  ;(env as any).ADMIN_EMAIL = 'admin@example.test'
+  ;(env as any).ADMIN_TOTP_SECRET = totpSecret
+
+  // Perform a real admin login (with email code + TOTP) to verify admin login
+  // STILL requires TOTP and to obtain a genuine session cookie.
+  const loginRes = await commerce(new Request('https://admin.example.test/api/admin/login', {
+    method: 'POST',
+    headers: { Origin: 'https://admin.example.test', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: 'admin',
+      code: await totpCode(totpSecret, Math.floor(Date.now() / 30000)),
+      ...(await seedAdminEmailCode(db, env)),
+    }),
+  }), env)
+  assert.equal(loginRes.status, 200)
+  const adminCookie = loginRes.headers.get('Set-Cookie')!.split(';')[0]
+  const nonAdminCookie = '__Host-buyer=' + 'a'.repeat(64)
+
+  const post = (body: unknown, cookie?: string) => commerce(new Request('https://admin.example.test/api/admin/dc-cards', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://admin.example.test',
+      'Content-Type': 'application/json',
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  }), env)
+
+  // 1. Unauthenticated and non-admin callers must be rejected with 401.
+  assert.equal((await post({ action: 'generate', plan: 'zc-gpt-plus', count: 1, days: 30, prefix: '' })).status, 401)
+  assert.equal((await post({ action: 'generate', plan: 'zc-gpt-plus', count: 1, days: 30, prefix: '' }, nonAdminCookie)).status, 401)
+
+  // 2. Authenticated admin: generate WITHOUT totp succeeds.
+  const genRes = await post({ action: 'generate', plan: 'zc-gpt-plus', paymentCountry: 'PH', count: 1, days: 30, prefix: 'NOTP' }, adminCookie)
+  assert.equal(genRes.status, 200)
+  const { codes } = (await genRes.json()) as { codes: string[] }
+  assert.equal(codes.length, 1)
+  const cardRow = db.prepare('SELECT id FROM dc_cards').get() as { id: string }
+
+  // 3. Reveal WITHOUT totp succeeds (and unauthenticated reveal is still rejected).
+  assert.equal((await post({ action: 'reveal', id: cardRow.id })).status, 401)
+  const revRes = await post({ action: 'reveal', id: cardRow.id }, adminCookie)
+  assert.equal(revRes.status, 200)
+  assert.equal(((await revRes.json()) as { code: string }).code, codes[0])
+
+  // 4. Disable, re-enable, and permanently ban WITHOUT totp all succeed (unauthenticated rejected).
+  assert.equal((await post({ action: 'set-state', state: 'disabled', id: cardRow.id }, nonAdminCookie)).status, 401)
+  assert.equal((await post({ action: 'set-state', state: 'disabled', id: cardRow.id }, adminCookie)).status, 200)
+  assert.equal((await post({ action: 'set-state', state: 'enabled', id: cardRow.id }, adminCookie)).status, 200)
+  assert.equal((await post({ action: 'set-state', state: 'banned', id: cardRow.id }, adminCookie)).status, 200)
+
+  // 5. All 5 operations must be recorded in admin_audit.
+  const auditActions = (db.prepare("SELECT action FROM admin_audit WHERE action LIKE 'dc-card-%' ORDER BY rowid ASC").all() as Array<{ action: string }>).map(r => r.action)
+  assert.deepEqual(auditActions, ['dc-card-generate', 'dc-card-reveal', 'dc-card-disable', 'dc-card-enable', 'dc-card-ban'])
 })

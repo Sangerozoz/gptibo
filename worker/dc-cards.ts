@@ -6,7 +6,6 @@
 // reveal redeemable codes. Admin reveal re-derives the plaintext and checks it
 // against the stored digest before returning it.
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
-import { confirmRiskChange } from './admin-auth.ts'
 
 const encode = new TextEncoder()
 const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
@@ -263,7 +262,6 @@ export async function dcCards(request: Request, env: Env) {
       throw new ApiError('数量限 1 至 100 张，有效期限 1 至 3650 天。')
     if (typeof data.prefix !== 'string' || (data.prefix !== '' && !/^[A-Za-z0-9]{4}$/.test(data.prefix)))
       throw new ApiError('前缀请留空或输入 4 位字母、数字。')
-    await confirmRiskChange(env, data.totp)
     const key = await cardKey(env), prefix = data.prefix.toUpperCase()
     const cards = await Promise.all(Array.from({ length: count }, () => seal(key, plan, prefix)))
     await db.batch([
@@ -283,7 +281,6 @@ export async function dcCards(request: Request, env: Env) {
       .bind(id).first<{ id: string; ciphertext: string; digest: string; status: string; state: string }>()
     if (!row) throw new ApiError('卡密不存在。', 404)
     if (row.status !== 'available' || row.state === 'banned') throw new ApiError('仅可查看未使用的卡密。', 409)
-    await confirmRiskChange(env, data.totp)
     await audit('reveal', id, '管理员查看卡密').run()
     return json({ code: await reveal(env, row) })
   }
@@ -298,7 +295,6 @@ export async function dcCards(request: Request, env: Env) {
 
     if (data.state === 'disabled') {
       if (row.state !== 'enabled') throw new ApiError('该卡密当前已是停用状态。', 409)
-      await confirmRiskChange(env, data.totp)
       const statements = [
         db.prepare("UPDATE dc_cards SET state='disabled' WHERE id=?").bind(id),
         audit('disable', id, row.status === 'locked' ? '管理员临时停用使用中卡密' : '管理员临时停用卡密'),
@@ -314,7 +310,6 @@ export async function dcCards(request: Request, env: Env) {
 
     if (data.state === 'enabled') {
       if (row.state !== 'disabled') throw new ApiError('仅可重新启用处于停用状态的卡密。', 409)
-      await confirmRiskChange(env, data.totp)
       const statements = [
         db.prepare("UPDATE dc_cards SET state='enabled' WHERE id=?").bind(id),
         audit('enable', id, row.status === 'locked' ? '管理员重新启用使用中卡密' : '管理员重新启用卡密'),
@@ -329,7 +324,6 @@ export async function dcCards(request: Request, env: Env) {
     }
 
     // Permanent void (banned): wipes ciphertext and closes any unsubmitted order.
-    await confirmRiskChange(env, data.totp)
     const statements = [
       db.prepare("UPDATE dc_cards SET state='banned',ciphertext=NULL WHERE id=?").bind(id),
       audit('ban', id, row.status === 'locked' ? '管理员永久作废使用中卡密' : '管理员永久作废卡密'),

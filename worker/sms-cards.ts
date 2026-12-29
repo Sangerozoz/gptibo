@@ -1,7 +1,6 @@
 import { singleTestAuth } from './channels.ts'
 import { fivesimCheck } from './fivesim/client.ts'
 import { isSmsCountry, isSellableSmsCountry, sellableSmsCountries, smsCountries, type SmsCountry } from '../shared/sms-countries.ts'
-import { confirmRiskChange } from './admin-auth.ts'
 import { ApiError, body, hash, json, type Env, type Value } from './platform.ts'
 import { sweepDemo } from './sms-demo.ts'
 import type { Order } from './order-state.ts'
@@ -103,7 +102,6 @@ export async function smsCards(request: Request, env: Env) {
     if (typeof data.prefix!=='string'||(data.prefix!==''&&!/^[A-Za-z0-9]{4}$/.test(data.prefix)))
       throw new ApiError('前缀请留空或输入 4 位字母、数字。')
     const key=await cardKey(env), prefix=data.prefix.toUpperCase()
-    await confirmRiskChange(env,data.totp)
     const trial=data.trial===true
     // The test card is a development aid. Refuse it unless the deployment opts in
     // explicitly, so a production admin can never issue one.

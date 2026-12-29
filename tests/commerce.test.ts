@@ -2473,16 +2473,16 @@ test('Local cards: legacy hashes can redeem but cannot be decrypted',async()=>{
   assert.equal((await s.request('/api/orders/'+id+'/demo-actions',{action:'pay',version:0,cdk:code},s.buyer)).status,200)
 })
 
-test('Local cards: generation requires a fresh authenticator code for every batch',async()=>{
+test('Local cards: generation works for authenticated admin without TOTP, logs audit, and rejects unauthenticated/non-admin callers',async()=>{
   const s=await localProcurement()
   const payload={action:'generate',country:'MX',prefix:'TEST',count:2,days:7}
-  const generate=(totp?:string)=>s.request('/api/admin/sms-cards',{...payload,totp},s.admin)
-  assert.equal((await generate()).status,403)
-  assert.equal((await generate('bad')).status,403)
-  const code=await s.code()
-  assert.equal((await generate(code)).status,200)
-  assert.equal((await generate(code)).status,403)
+  // Unauthenticated and non-admin (buyer) callers must still be rejected.
+  assert.equal((await s.request('/api/admin/sms-cards',payload)).status,401)
+  assert.equal((await s.request('/api/admin/sms-cards',payload,s.buyer)).status,401)
+  // Authenticated admin can generate without TOTP and audit is recorded.
+  assert.equal((await s.request('/api/admin/sms-cards',payload,s.admin)).status,200)
   assert.equal(s.db.prepare('SELECT count(*) n FROM sms_cards').get()!.n,2)
+  assert.equal(s.db.prepare("SELECT count(*) n FROM admin_audit WHERE action='sms-card-generate'").get()!.n,1)
 })
 
 test('Local cards: mixed batch actions are atomic and permanent bans release held numbers',async()=>{
